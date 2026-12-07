@@ -1,0 +1,355 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>까먹었을 때 보는 안내서 · Tarvis Hub</title>
+<style>
+  :root {
+    --bg: #14161c;
+    --card: #1e2129;
+    --card-border: #2c303a;
+    --accent: #e0a458;
+    --blue: #7eb8e0;
+    --text: #ececec;
+    --text-dim: #9a9fab;
+    --text-faint: #6b7080;
+    --code-bg: #12141a;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
+    background: radial-gradient(circle at 50% 0%, #1b1e26 0%, var(--bg) 60%);
+    color: var(--text);
+    display: flex;
+    justify-content: center;
+    padding: 32px 16px 48px;
+    line-height: 1.6;
+  }
+  .wrap { width: 100%; max-width: 560px; }
+  .back { display: inline-block; font-size: 13px; color: var(--text-dim); text-decoration: none; margin-bottom: 18px; }
+  .back:active { color: var(--accent); }
+  h1 { font-size: 22px; margin: 0 0 4px; text-wrap: balance; }
+  .sub { font-size: 13px; color: var(--text-dim); margin-bottom: 20px; }
+  .search {
+    width: 100%;
+    background: var(--card);
+    border: 1px solid var(--card-border);
+    border-radius: 12px;
+    padding: 12px 14px;
+    font-size: 15px;
+    color: var(--text);
+    font-family: inherit;
+    margin-bottom: 8px;
+  }
+  .search::placeholder { color: var(--text-faint); }
+  .search:focus { outline: none; border-color: var(--accent); }
+  .none { display: none; font-size: 13px; color: var(--text-dim); padding: 12px 4px; }
+  .section-label {
+    font-size: 11px;
+    color: var(--text-faint);
+    letter-spacing: 0.05em;
+    margin: 24px 0 10px 4px;
+  }
+  details {
+    background: var(--card);
+    border: 1px solid var(--card-border);
+    border-radius: 16px;
+    margin-bottom: 10px;
+    overflow: hidden;
+  }
+  details[open] { border-color: #3a3f4c; }
+  summary {
+    list-style: none;
+    cursor: pointer;
+    padding: 15px 18px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    font-size: 15px;
+    font-weight: 700;
+  }
+  summary::-webkit-details-marker { display: none; }
+  summary .icon { font-size: 22px; flex: none; }
+  summary .t { flex: 1; min-width: 0; }
+  summary .chev { color: var(--text-faint); flex: none; transition: transform 0.15s; }
+  details[open] summary .chev { transform: rotate(90deg); color: var(--accent); }
+  .body { padding: 0 18px 16px; font-size: 14px; color: #d6d8de; }
+  .body p { margin: 0 0 10px; }
+  .body p:last-child { margin-bottom: 0; }
+  .body ul, .body ol { margin: 0 0 10px; padding-left: 20px; }
+  .body li { margin-bottom: 6px; }
+  .body strong { color: var(--text); }
+  .body em { font-style: normal; color: var(--accent); }
+  .scroll { overflow-x: auto; margin: 0 -4px 10px; padding: 0 4px; }
+  table { border-collapse: collapse; width: 100%; font-size: 13.5px; }
+  th, td { text-align: left; padding: 8px 10px 8px 0; border-bottom: 1px solid var(--card-border); vertical-align: top; }
+  th { font-size: 11px; color: var(--text-faint); font-weight: 600; letter-spacing: 0.03em; }
+  td:first-child { white-space: nowrap; color: var(--text); font-weight: 600; }
+  tr:last-child td { border-bottom: none; }
+  code, pre {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 12.5px;
+  }
+  code { background: var(--code-bg); border: 1px solid var(--card-border); border-radius: 6px; padding: 1px 6px; color: var(--blue); }
+  pre {
+    background: var(--code-bg);
+    border: 1px solid var(--card-border);
+    border-radius: 10px;
+    padding: 12px 14px;
+    margin: 0 0 10px;
+    overflow-x: auto;
+    white-space: pre-wrap;
+    word-break: break-word;
+    color: #cfd3dc;
+    line-height: 1.55;
+  }
+  .note {
+    border-left: 3px solid var(--accent);
+    background: rgba(224, 164, 88, 0.07);
+    border-radius: 0 10px 10px 0;
+    padding: 10px 12px;
+    margin: 0 0 10px;
+    font-size: 13.5px;
+  }
+  footer { text-align: center; font-size: 11px; color: var(--text-faint); margin-top: 28px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <a class="back" href="../">← Tarvis Hub</a>
+  <h1>까먹었을 때 보는 안내서</h1>
+  <div class="sub">오픈클로와 타비스를 쓰다가 헷갈릴 때 여기부터 · 2026-12-07 기준</div>
+
+  <input class="search" id="q" type="search" placeholder="찾기: 하트비트, 폴백, 디스코드, 명령어…" autocomplete="off">
+  <div class="none" id="none">찾는 내용이 없어요. 다른 단어로 찾아보거나 타비스에게 물어보세요.</div>
+
+  <div class="section-label">구조 이해하기</div>
+
+  <details open>
+    <summary><span class="icon">🫀</span><span class="t">오픈클로는 타비스의 몸이다</span><span class="chev">›</span></summary>
+    <div class="body">
+      <div class="scroll"><table>
+        <tr><th>몸</th><th>오픈클로</th><th>하는 일</th></tr>
+        <tr><td>심장</td><td>게이트웨이</td><td>맥 미니에서 24시간 뛴다. 멈추면 온몸이 멈춘다.</td></tr>
+        <tr><td>뇌</td><td>모델</td><td>생각하는 곳. Claude, GPT, Gemini로 갈아 끼울 수 있다.</td></tr>
+        <tr><td>귀와 입</td><td>텔레그램, 디스코드</td><td>내 말을 듣고 대답한다.</td></tr>
+        <tr><td>손과 발</td><td>도구</td><td>웹 검색, 파일 쓰기, 명령 실행처럼 실제로 일한다.</td></tr>
+        <tr><td>지금 머릿속</td><td>세션</td><td>지금 나누는 대화의 기억. 대화방마다 따로다.</td></tr>
+        <tr><td>일기장</td><td>MEMORY.md 등</td><td>오래 남길 것을 적는 파일. 모든 대화방이 함께 본다.</td></tr>
+        <tr><td>꿈</td><td>드리밍</td><td>2시간마다 있었던 일을 정리해 일기장에 옮긴다.</td></tr>
+        <tr><td>알람 시계</td><td>정기 작업</td><td>정해진 시간에 알아서 하는 일.</td></tr>
+        <tr><td>체질</td><td>설정 파일</td><td>어떤 뇌를 쓰고 누구 말을 들을지 적혀 있다.</td></tr>
+      </table></div>
+    </div>
+  </details>
+
+  <details>
+    <summary><span class="icon">👀</span><span class="t">하트비트가 뭐였지?</span><span class="chev">›</span></summary>
+    <div class="body">
+      <p>이름은 심장 박동이지만, 실제로는 <strong>한 시간마다 눈을 뜨고 "지금 할 일 있나?" 둘러보는 습관</strong>이다.</p>
+      <p>하트비트가 없으면 타비스는 내가 말을 걸 때만 움직인다. 하트비트 덕분에 혼자서도 먼저 움직일 수 있다.</p>
+      <p>대부분은 "별일 없네" 하고 다시 눈을 감는다. 한 달에 700번쯤 돈다.</p>
+    </div>
+  </details>
+
+  <details>
+    <summary><span class="icon">🧠</span><span class="t">뇌 순서와 폴백 (말투가 달라질 때)</span><span class="chev">›</span></summary>
+    <div class="body">
+      <p>타비스의 뇌는 순서가 정해져 있다.</p>
+      <ol>
+        <li><strong>Claude Opus 5</strong>: 평소에 쓰는 뇌</li>
+        <li><strong>GPT-6 Astra</strong>: Claude가 답을 못 할 때 대타</li>
+        <li><strong>Gemini</strong>: 그것도 안 될 때 마지막 대타</li>
+      </ol>
+      <p>대타로 넘어가는 것을 <em>폴백</em>이라고 한다. 같은 타비스인데 그날따라 말투나 품질이 다르면 폴백을 의심한다.</p>
+      <p>폴백이 일어나면 답장에 <code>↪️ Model Fallback: …</code> 알림이 붙는다.</p>
+      <div class="note">Claude가 며칠씩 안 나오면 한도 문제가 아니라 맥의 Claude 로그인이 풀렸을 수 있다. 타비스에게 "지금 어떤 모델로 답하고 있어?"라고 물어본다.</div>
+    </div>
+  </details>
+
+  <details>
+    <summary><span class="icon">👥</span><span class="t">타비스, scout, 서브에이전트 차이</span><span class="chev">›</span></summary>
+    <div class="body">
+      <ul>
+        <li><strong>타비스(main)</strong>: 나와 대화하는 본인. 텔레그램과 디스코드에서 만난다.</li>
+        <li><strong>scout</strong>: 타비스의 동생. 몸이 따로 있고 자기 알람과 자기 서랍을 가진다. GPT 뇌를 쓴다.</li>
+        <li><strong>서브에이전트</strong>: 일이 많을 때 잠깐 부르는 알바생. 일을 끝내면 보고서만 남기고 간다.</li>
+      </ul>
+      <div class="note">타비스는 scout의 정기 작업을 보지도 고치지도 못한다. 타비스 목록에 없는 작업은 scout 것일 수 있다. 유튜브 일일 수집이 scout 것이다.</div>
+    </div>
+  </details>
+
+  <details>
+    <summary><span class="icon">💬</span><span class="t">텔레그램 얘기를 디스코드에서 모르는 이유</span><span class="chev">›</span></summary>
+    <div class="body">
+      <p>텔레그램 대화와 디스코드 대화는 <strong>머릿속이 따로</strong>다. 한쪽에서 말한 내용이 다른 쪽에 자동으로 넘어가지 않는다.</p>
+      <p>다만 <strong>일기장(기억 파일)은 하나</strong>라서, 파일로 남긴 것은 양쪽에서 다 안다.</p>
+      <ul>
+        <li>중요한 결론은 "이거 MEMORY.md에 적어둬"라고 말해서 파일로 남긴다.</li>
+        <li>디스코드에서 텔레그램 얘기를 꺼낼 때는 "텔레그램 기록 찾아봐"라고 덧붙인다.</li>
+      </ul>
+    </div>
+  </details>
+
+  <div class="section-label">문제가 생겼을 때</div>
+
+  <details>
+    <summary><span class="icon">🚑</span><span class="t">타비스가 답이 없을 때</span><span class="chev">›</span></summary>
+    <div class="body">
+      <ol>
+        <li>1~2분 기다린다. 긴 작업 중이면 늦게 온다.</li>
+        <li>맥 미니 터미널에서 <code>openclaw status</code>를 친다. Gateway service가 running인지 본다.</li>
+        <li><code>openclaw status --deep</code>으로 텔레그램과 디스코드가 실제로 연결돼 있는지 본다.</li>
+        <li>그래도 안 되면 맥 미니를 재부팅한다. 오픈클로는 자동으로 다시 켜진다.</li>
+        <li>재부팅 후 텔레그램에 "테스트"를 보내 확인한다.</li>
+      </ol>
+      <div class="note">정기 작업이 도는 시간(매일 아침 7시, 10시, 11시 무렵)은 피해서 재부팅한다.</div>
+    </div>
+  </details>
+
+  <details>
+    <summary><span class="icon">🖥️</span><span class="t">대시보드에 "연결할 수 없음"이 뜰 때</span><span class="chev">›</span></summary>
+    <div class="body">
+      <p>대부분 브라우저에 남아 있는 접속 토큰이 오래돼서 그렇다. 게이트웨이가 죽은 게 아니다.</p>
+      <p>터미널에서 아래를 치면 새 주소로 다시 열린다.</p>
+      <pre>openclaw dashboard</pre>
+    </div>
+  </details>
+
+  <details>
+    <summary><span class="icon">🤥</span><span class="t">타비스 답이 의심스러울 때</span><span class="chev">›</span></summary>
+    <div class="body">
+      <p>예전에 파일을 못 읽고도 그럴듯한 보고서를 지어낸 적이 있다. 의심되면 이렇게 묻는다.</p>
+      <pre>방금 답의 근거가 된 파일이나 링크를 보여줘. 직접 확인한 것과 추측한 것을 나눠서 말해줘.</pre>
+      <p>중요한 조사는 출처 링크 몇 개를 직접 눌러 본다.</p>
+    </div>
+  </details>
+
+  <div class="section-label">자주 찾는 것</div>
+
+  <details>
+    <summary><span class="icon">⌨️</span><span class="t">터미널 명령어 모음</span><span class="chev">›</span></summary>
+    <div class="body">
+      <p>맥 미니의 터미널 앱에서 친다. 아래는 전부 보기만 하는 명령이라 안전하다.</p>
+      <div class="scroll"><table>
+        <tr><th>명령어</th><th>언제 쓰나</th></tr>
+        <tr><td><code>openclaw status</code></td><td>전체 상태를 빠르게 볼 때</td></tr>
+        <tr><td><code>openclaw status --deep</code></td><td>텔레그램, 디스코드 연결까지 실제로 시험할 때</td></tr>
+        <tr><td><code>openclaw status --all</code></td><td>자세한 상태를 누군가에게 보여줄 때</td></tr>
+        <tr><td><code>openclaw dashboard</code></td><td>웹 화면(Control UI)을 열 때</td></tr>
+        <tr><td><code>openclaw models status</code></td><td>어떤 뇌가 쓸 수 있는 상태인지 볼 때</td></tr>
+        <tr><td><code>openclaw logs --follow</code></td><td>지금 무슨 일이 일어나는지 실시간으로 볼 때</td></tr>
+        <tr><td><code>openclaw security audit</code></td><td>보안 점검</td></tr>
+      </table></div>
+      <div class="note">결과를 다른 곳에 붙여넣기 전에 토큰이나 키처럼 보이는 긴 문자열이 있는지 먼저 본다.</div>
+    </div>
+  </details>
+
+  <details>
+    <summary><span class="icon">🙋</span><span class="t">누구한테 물어봐야 하지?</span><span class="chev">›</span></summary>
+    <div class="body">
+      <div class="scroll"><table>
+        <tr><th>누구</th><th>어디서</th><th>무엇을</th></tr>
+        <tr><td>타비스</td><td>텔레그램, 디스코드</td><td>조사, 보고서, 정기 작업 만들기와 고치기, 기억 정리</td></tr>
+        <tr><td>scout</td><td>대시보드 채팅</td><td>scout 소유 작업(유튜브 수집) 고치기</td></tr>
+        <tr><td>Claude</td><td>Claude 앱</td><td>오픈클로 건강검진, 타비스 답이 맞는지 확인, 쓰는 법 상담</td></tr>
+      </table></div>
+      <p>Claude는 3일에 한 번 아침에 오픈클로 상태를 점검해서 알려준다.</p>
+    </div>
+  </details>
+
+  <details>
+    <summary><span class="icon">⏰</span><span class="t">정기 작업 시간표</span><span class="chev">›</span></summary>
+    <div class="body">
+      <div class="scroll"><table>
+        <tr><th>언제</th><th>무엇</th><th>누가</th></tr>
+        <tr><td>매시간</td><td>하트비트</td><td>타비스</td></tr>
+        <tr><td>2시간마다</td><td>기억 정리(드리밍)</td><td>자동</td></tr>
+        <tr><td>매일 07:00</td><td>유튜브 일일 수집</td><td>scout</td></tr>
+        <tr><td>매일 10:00</td><td>관심 분야 신규 소식 감시</td><td>타비스</td></tr>
+        <tr><td>매일 11:00</td><td>관심 제품 재입고·가격 감시</td><td>타비스</td></tr>
+        <tr><td>월 09:00</td><td>주간 사용 패턴 진단</td><td>타비스</td></tr>
+        <tr><td>월 09:20</td><td>오픈클로 생태계 정찰</td><td>타비스</td></tr>
+        <tr><td>월 11:00</td><td>관심 분야 국내 동향 감시</td><td>타비스</td></tr>
+        <tr><td>월 19:00</td><td>주간 AI 플러그인·도구 스카우트</td><td>타비스</td></tr>
+        <tr><td>일 21:00</td><td>주간 사용 리뷰</td><td>타비스</td></tr>
+        <tr><td>3일마다 08:43</td><td>오픈클로 건강검진</td><td>Claude</td></tr>
+      </table></div>
+      <p>여기는 공개 페이지라 감시 대상 이름은 적지 않았다. 실제 목록은 타비스에게 "정기 작업 목록 보여줘"라고 묻는다.</p>
+    </div>
+  </details>
+
+  <details>
+    <summary><span class="icon">🗣️</span><span class="t">타비스에게 일 시킬 때 붙이면 좋은 말</span><span class="chev">›</span></summary>
+    <div class="body">
+      <ul>
+        <li><strong>지어내기 방지</strong>: "확인 못 한 건 못 했다고 말해줘. 출처 링크를 붙여줘."</li>
+        <li><strong>설정을 바꿀 때</strong>: "바꾸기 전에 뭘 어떻게 바꿀지 먼저 보여줘."</li>
+        <li><strong>지울 때</strong>: "지우기 전에 목록과 용량을 먼저 보여줘. 휴지통으로 보내줘."</li>
+        <li><strong>여러 가지를 시킬 때</strong>: "하나 끝날 때마다 결과를 알려주고 다음으로 넘어가."</li>
+        <li><strong>기억시킬 때</strong>: "이건 MEMORY.md에 적어두고, 적은 줄을 보여줘."</li>
+        <li><strong>끝난 뒤</strong>: "고친 다음 다시 조회해서 실제로 바뀌었는지 보여줘."</li>
+      </ul>
+    </div>
+  </details>
+
+  <details>
+    <summary><span class="icon">🐙</span><span class="t">깃허브: 커밋과 푸시</span><span class="chev">›</span></summary>
+    <div class="body">
+      <ul>
+        <li><strong>커밋</strong>: 바뀐 내용을 <em>내 컴퓨터에만</em> 저장한다. 아직 인터넷에 없다.</li>
+        <li><strong>푸시</strong>: 커밋한 것을 <em>깃허브 서버로 올린다</em>. 이때부터 다른 기기에서 보인다.</li>
+        <li><strong>클론</strong>: 깃허브에 있는 저장소를 내 컴퓨터로 통째로 내려받는다.</li>
+      </ul>
+      <p>GitHub Desktop에서 Push origin 옆에 숫자가 보이면 아직 안 올라간 커밋이 있다는 뜻이다.</p>
+      <div class="note">비공개 저장소는 로그인한 나만 볼 수 있다. 이 Tarvis Hub는 공개 사이트라 누구나 볼 수 있으니, 비밀번호·토큰·계정 번호는 올리지 않는다.</div>
+    </div>
+  </details>
+
+  <details>
+    <summary><span class="icon">📖</span><span class="t">용어 사전</span><span class="chev">›</span></summary>
+    <div class="body">
+      <div class="scroll"><table>
+        <tr><th>말</th><th>뜻</th></tr>
+        <tr><td>게이트웨이</td><td>오픈클로 본체. 맥 미니에서 계속 돌아가는 프로그램.</td></tr>
+        <tr><td>세션</td><td>대화방 하나의 기억. 텔레그램과 디스코드가 따로다.</td></tr>
+        <tr><td>크론</td><td>정기 작업을 가리키는 개발 용어.</td></tr>
+        <tr><td>폴백</td><td>원래 뇌가 안 될 때 대타 뇌로 넘어가는 것.</td></tr>
+        <tr><td>토큰(사용량)</td><td>모델이 읽고 쓴 글자 양. 구독 한도가 이걸로 깎인다.</td></tr>
+        <tr><td>토큰(비밀)</td><td>로그인 열쇠 역할을 하는 긴 문자열. 남에게 보여주면 안 된다.</td></tr>
+        <tr><td>컨텍스트</td><td>모델이 한 번에 머릿속에 담을 수 있는 대화 분량.</td></tr>
+        <tr><td>격리 세션</td><td>기존 대화와 섞이지 않게 새 머릿속에서 따로 돌리는 방식.</td></tr>
+        <tr><td>Control UI</td><td>브라우저로 여는 오픈클로 관리 화면. 대시보드와 같은 말.</td></tr>
+        <tr><td>MCP</td><td>AI가 바깥 서비스에 연결되는 표준 규격.</td></tr>
+      </table></div>
+    </div>
+  </details>
+
+  <footer>Claude가 만들고, Tarvis가 유지보수해요</footer>
+</div>
+
+<script>
+  (function () {
+    var q = document.getElementById('q');
+    var none = document.getElementById('none');
+    var items = Array.prototype.slice.call(document.querySelectorAll('details'));
+    var labels = Array.prototype.slice.call(document.querySelectorAll('.section-label'));
+    q.addEventListener('input', function () {
+      var k = q.value.trim().toLowerCase();
+      var shown = 0;
+      items.forEach(function (d) {
+        var hit = !k || d.textContent.toLowerCase().indexOf(k) !== -1;
+        d.style.display = hit ? '' : 'none';
+        if (k && hit) d.open = true;
+        if (hit) shown++;
+      });
+      labels.forEach(function (l) { l.style.display = k ? 'none' : ''; });
+      none.style.display = shown ? 'none' : 'block';
+    });
+  })();
+</script>
+</body>
+</html>
