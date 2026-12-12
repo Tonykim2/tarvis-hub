@@ -199,6 +199,12 @@
       linear-gradient(45deg,transparent 38%,var(--xink) 38%,var(--xink) 62%,transparent 62%),
       linear-gradient(-45deg,transparent 38%,var(--xink) 38%,var(--xink) 62%,transparent 62%);
   }
+  .cells i.memo::before{
+    content:"△";display:flex;align-items:center;justify-content:center;
+    inset:0;width:auto;height:auto;margin:0;border-radius:0;background:none;
+    color:var(--grid5);font-size:calc(var(--cell)*.78);font-weight:800;
+  }
+  .act.memo.on{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
   /* 5칸마다 굵은 선 — 단서 숫자를 눈으로 셀 때 기준점이 된다 */
   .cells i.rt{box-shadow:inset 0 -2px 0 var(--grid5)}
   .cells i.ct{box-shadow:inset -2px 0 0 var(--grid5)}
@@ -328,11 +334,14 @@
     #tools{max-width:150px;gap:4px;margin:0}
     #tools .tool{padding:8px 10px}
     .play-screen #padHint{display:none}
+    .acts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));width:160px}
+    .acts .zoom-row,.acts .memo{grid-column:1 / -1}
+    .acts .act{min-width:0;min-height:44px;padding:8px 5px;font-size:13px}
   }
-  #tools{display:flex;gap:8px;justify-content:center;margin-top:8px;flex-wrap:wrap}
+  #tools{display:flex;gap:3px;justify-content:center;margin-top:8px;flex-wrap:wrap}
   .tool{
     background:var(--panel);border:1px solid var(--line);color:var(--ink);
-    border-radius:10px;padding:9px 14px;font-size:13px;cursor:pointer;font-family:inherit;
+    border-radius:10px;padding:9px 8px;font-size:13px;min-width:44px;cursor:pointer;font-family:inherit;
   }
   /* 칠하기/✕ 는 손가락이 제일 자주 가는 두 개라 크고 노랗게 — 모드를 눈으로 확인하고 누른다 */
   .tool.big{padding:13px 20px;font-size:16px;font-weight:700;min-width:96px}
@@ -346,6 +355,18 @@
   .tool.on{border-color:var(--accent);color:var(--accent)}
   .tool:active{background:var(--tile)}
   #status{text-align:center;color:var(--dim);font-size:12px;margin-top:10px;min-height:17px}
+
+  #layoutBar{flex:none;display:flex;gap:4px;align-items:center;justify-content:flex-end;padding:5px 0}
+  #layoutBar[hidden]{display:none}
+  #layoutBar .layout-help{flex:1;font-size:11px;color:var(--dim)}
+  #layoutBar button{min-height:44px;padding:6px;font-size:12px}
+  #pad.custom-layout{position:relative;padding:0;display:block;flex-shrink:0}
+  #pad.custom-layout .dgrid,#pad.custom-layout .acts{position:absolute;margin:0;max-width:none}
+  #pad.arranging{border:2px dashed var(--accent);background:var(--panel);touch-action:none}
+  #pad.arranging .dgrid,#pad.arranging .acts{outline:2px dashed var(--accent);outline-offset:2px;cursor:move;touch-action:none}
+  #pad.arranging button{pointer-events:none}
+  body.arranging #boardWrap{pointer-events:none;opacity:.55}
+  body.arranging #tools{display:none}
 
   /* ---- 완성 ---- */
   #win{
@@ -1025,12 +1046,14 @@ function renderPlay(id){
   main.appendChild(wrap);
 
   /* 조작 */
-  let mode='fill';
+  let mode='fill', arranging=false;
+  let controlLayout=null;
   /* 보드와 별개의 하단 조작부. 확대해도 이 영역은 움직이지 않는다. */
   const ctl=document.createElement('div'); ctl.id='ctl';
   const tools=document.createElement('div'); tools.id='tools';
   const bFill=mk('■ 칠하기',()=>setMode('fill')); bFill.classList.add('big');
   const bX=mk('✕ 표시',()=>setMode('x')); bX.classList.add('big');
+  const bMemo=mk('△ 메모',()=>setMode('memo')); bMemo.classList.add('big');
   const bUndo=mk('↶',()=>undo());
   const bRedo=mk('↷',()=>redo());
   const bHint=mk('힌트',hint);
@@ -1076,13 +1099,14 @@ function renderPlay(id){
     else { nodes.forEach(el=>el.classList.remove('cur')); status.textContent='방향키 끔 — 칸을 눌러 바로 칠한다'; }
     syncBig(); syncCtlH();
   });
-  const bReset=mk('처음부터',()=>{
+  const bReset=mk('재시작',()=>{
     if(!confirm('이 판을 지울까?')) return;
     push();
     g=Array.from({length:n},()=>new Array(n).fill(0));
     S.del(key); paint();
   });
-  [bFill,bX,bUndo,bRedo,bHint,bZoom,bFit,bPad,bReset].forEach(b=>tools.appendChild(b));
+  const bLayout=mk('배치',()=>controlLayout.start()); bLayout.id='editControls'; bLayout.title='조작부 배치 편집';
+  [bFill,bX,bMemo,bUndo,bRedo,bHint,bZoom,bFit,bPad,bReset,bLayout].forEach(b=>tools.appendChild(b));
   /* 현재 배율을 표시한다. */
   bZoom.textContent = zoom>1 ? '🔍 '+zoom.toFixed(1)+'×' : '🔍';
   ctl.appendChild(tools);
@@ -1133,7 +1157,10 @@ function renderPlay(id){
   aFit.onclick=()=>setZoom(1);
   const zoomRow=document.createElement('div'); zoomRow.className='zoom-row';
   zoomRow.append(aZoom,aFit);
-  acts.append(zoomRow,aFill,aX);
+  const aMemo=document.createElement('button');
+  aMemo.className='act memo'; aMemo.textContent='△ 메모';
+  aMemo.onclick=()=>{ setMode('memo'); stamp(3); };
+  acts.append(zoomRow,aMemo,aFill,aX);
   pad.appendChild(dg); pad.appendChild(acts);
   /* ■ 칠하기 버튼을 도안 색으로 칠해놨는데, 색 변수는 board 에 박혀 있어서
      형제 엘리먼트인 pad 에는 상속이 안 온다. 동일한 값을 여기에도 올린다. */
@@ -1150,6 +1177,7 @@ function renderPlay(id){
   function syncCtlH(){
     main.style.setProperty('--barh',document.getElementById('bar').getBoundingClientRect().bottom+'px');
     layoutBoard();
+    if(controlLayout) controlLayout.resize();
   }
   syncCtlH();
   window.addEventListener('resize',syncCtlH);
@@ -1158,16 +1186,21 @@ function renderPlay(id){
   main.appendChild(status);
   main.appendChild(ctl);
   function mk(t,fn){ const b=document.createElement('button'); b.className='tool'; b.textContent=t; b.onclick=fn; return b; }
-  function setMode(m){ mode=m; bFill.classList.toggle('on',m==='fill'); bX.classList.toggle('on',m==='x'); }
+  function setMode(m){
+    mode=m;
+    for(const [b,v] of [[bFill,'fill'],[bX,'x'],[bMemo,'memo'],[aMemo,'memo']]){
+      b.classList.toggle('on',m===v); b.setAttribute('aria-pressed',String(m===v));
+    }
+  }
   setMode('fill');
   /* 방향키를 켰을 땐 아래 패드의 ■/✕ 가 주역이다. 위에도 똑같은 ■/✕ 가 둘 있으면
      어느 것을 눌러야 하는지 헷갈리니까, 쓰는 것만 크게 남긴다. */
   function syncBig(){
     const on=padOn();
-    bFill.classList.toggle('big',!on); bX.classList.toggle('big',!on);
+    bFill.classList.toggle('big',!on); bX.classList.toggle('big',!on); bMemo.classList.toggle('big',!on);
     /* 방향키가 켜져 있으면 위쪽 ■/✕ 는 숨긴다. 아래 패드의 ■/✕ 가 드래그 모드까지
        같이 가져가므로 기능이 빠지지는 않고, 같은 이름의 버튼 두 벌만 없어진다. */
-    bFill.classList.toggle('dup',on); bX.classList.toggle('dup',on);
+    bFill.classList.toggle('dup',on); bX.classList.toggle('dup',on); bMemo.classList.toggle('dup',on);
     bZoom.classList.toggle('dup',on); bFit.classList.toggle('dup',on);
     syncPan();
   }
@@ -1233,16 +1266,23 @@ function renderPlay(id){
     drawCur();
   }
   function stamp(want){
+    if(arranging) return;
+    if(want===3 && (g[cy][cx]===1||g[cy][cx]===2)){
+      status.textContent='확정 칸은 메모로 바뀌지 않아'; return;
+    }
     push();
     g[cy][cx]= g[cy][cx]===want ? 0 : want;
-    autoX(); save(); paint(); drawCur();
-    if(check()) win();
+    if(want!==3) autoX();
+    save(); paint(); drawCur();
+    if(want!==3&&check()) win();
   }
   /* 화살표 키보드도 같은 조작으로 묶는다 — 맥에서 마우스 없이 풀 수 있게. */
   const onKey=ev=>{
+    if(arranging) return;
     const K={ArrowUp:[0,-1],ArrowDown:[0,1],ArrowLeft:[-1,0],ArrowRight:[1,0]};
     if(K[ev.key]){ ev.preventDefault(); move(K[ev.key][0],K[ev.key][1]); return; }
     if(ev.key===' '||ev.key==='Enter'){ ev.preventDefault(); stamp(1); return; }
+    if(ev.key==='m'||ev.key==='M'){ ev.preventDefault(); setMode('memo'); stamp(3); return; }
     if(ev.key==='x'||ev.key==='X'){ ev.preventDefault(); stamp(2); return; }
     if((ev.metaKey||ev.ctrlKey)&&ev.key==='z'){ ev.preventDefault(); ev.shiftKey?redo():undo(); }
   };
@@ -1253,11 +1293,11 @@ function renderPlay(id){
   function autoX(){
     if(!OPT.get('autox',true)) return;
     for(let y=0;y<n;y++) if(lineDone(g[y],rc[y]))
-      for(let x=0;x<n;x++) if(g[y][x]===0) g[y][x]=2;
+      for(let x=0;x<n;x++) if(g[y][x]===0||g[y][x]===3) g[y][x]=2;
     for(let x=0;x<n;x++){
       const col=[]; for(let y=0;y<n;y++) col.push(g[y][x]);
       if(lineDone(col,cc[x]))
-        for(let y=0;y<n;y++) if(g[y][x]===0) g[y][x]=2;
+        for(let y=0;y<n;y++) if(g[y][x]===0||g[y][x]===3) g[y][x]=2;
     }
   }
 
@@ -1266,6 +1306,7 @@ function renderPlay(id){
       const el=nodes[y*n+x], v=g[y][x];
       el.classList.toggle('f',v===1);
       el.classList.toggle('x',v===2);
+      el.classList.toggle('memo',v===3);
     }
     for(let y=0;y<n;y++) leftCells[y].classList.toggle('ok',lineDone(g[y],rc[y]));
     for(let x=0;x<n;x++){
@@ -1280,7 +1321,7 @@ function renderPlay(id){
   function save(){ S.set(key,g); }
   function check(){
     for(let y=0;y<n;y++) for(let x=0;x<n;x++)
-      if((g[y][x]===1?1:0)!==sol[y][x]) return false;
+      if(g[y][x]===3||(g[y][x]===1?1:0)!==sol[y][x]) return false;
     return true;
   }
   function hint(){
@@ -1304,6 +1345,7 @@ function renderPlay(id){
   }
   function apply(x,y){
     if(x<0||y<0||x>=n||y>=n) return;
+    if(drag.memo&&(g[y][x]===1||g[y][x]===2)) return;
     if(g[y][x]===drag.to) return;
     g[y][x]=drag.to; drag.dirty=true; paint();
   }
@@ -1325,12 +1367,12 @@ function renderPlay(id){
     /* 포인터 잡기는 없으면 없는 대로 간다 — 여기서 예외가 나면 터치 조작 전체가 멈춘다. */
     try{ cells.setPointerCapture(ev.pointerId); }catch(e){}
     const [x,y]=c, cur=g[y][x];
-    const want = (ev.button===2||ev.ctrlKey) ? 2 : (mode==='fill'?1:2);
+    const want = (ev.button===2||ev.ctrlKey) ? 2 : (mode==='memo'?3:mode==='fill'?1:2);
     cx=x; cy=y;
     /* 방향키를 켜놓았으면 「한 번 눌러 칠하기」를 없앤다 — 손가락이 엉뚱한 칸을 집어도
        기록이 아니라 커서 이동으로 끝나서 지울 일이 없다.
        다만 끌었을 때의 한 줄 칠하기는 빠르니까 그대로 남긴다. */
-    drag={to:cur===want?0:want,x0:x,y0:y,axis:null,dirty:false,before:snap(),hold:padOn()};
+    drag={to:cur===want?0:want,x0:x,y0:y,axis:null,dirty:false,before:snap(),hold:padOn(),memo:want===3};
     if(drag.hold) drawCur();
     else apply(x,y);
   });
@@ -1348,12 +1390,13 @@ function renderPlay(id){
   });
   function endDrag(){
     if(!drag) return;
-    const d=drag.dirty, before=drag.before; drag=null;
+    const d=drag.dirty, before=drag.before, memo=drag.memo; drag=null;
     if(d){
       past.push(before); if(past.length>60) past.shift();
       future.length=0; syncUR();
-      autoX(); save(); paint(); drawCur();
-      if(check()) win();
+      if(!memo) autoX();
+      save(); paint(); drawCur();
+      if(!memo&&check()) win();
     }
   }
   cells.addEventListener('pointerup',endDrag);
@@ -1391,13 +1434,102 @@ function renderPlay(id){
   syncUR();
   drawCur();
   S.set('pl.last',id);
+  controlLayout=installControlLayout({pad,dg,acts,ctl,main,onEdit:on=>{arranging=on;stopHold();},ensurePad:()=>{if(!padOn()) bPad.click();}});
   leave=()=>{
     try{ save(); }catch(e){}
     window.removeEventListener('keydown',onKey);
     window.removeEventListener('resize',syncCtlH);
     window.removeEventListener('pointerup',stopHold);
     stopHold();
+    controlLayout.destroy();
   };
+}
+
+
+/* Native Pointer Events already handle our game controls; no drag library is needed.
+   Only the two control clusters move. Board and settings never become draggable. */
+function installControlLayout({pad,dg,acts,ctl,main,onEdit,ensurePad}){
+  const groups=[dg,acts], key=()=>innerWidth>innerHeight?'pl.controls.landscape':'pl.controls.portrait';
+  let editing=false, draft=null, activeKey=key(), drag=null, sizes=[], resetDraft=false;
+  const bar=document.createElement('div'); bar.id='layoutBar'; bar.hidden=true;
+  const help=document.createElement('span'); help.className='layout-help'; help.textContent='묶음을 끌어 이동'; bar.append(help);
+  const btn=(text,id,fn)=>{const b=document.createElement('button');b.className='tool';b.textContent=text;b.id=id;b.onclick=fn;bar.append(b);return b;};
+  const valid=v=>Array.isArray(v)&&v.length===2&&v.every(p=>Array.isArray(p)&&p.length===2&&p.every(n=>Number.isFinite(n)&&n>=0&&n<=1));
+  function natural(){
+    pad.classList.remove('custom-layout'); pad.style.height='';
+    groups.forEach(e=>{e.style.left='';e.style.top='';e.style.width='';});
+    sizes=groups.map(e=>({w:e.offsetWidth,h:e.offsetHeight}));
+  }
+  function place(points){
+    natural();
+    if(!sizes.every(s=>s.w&&s.h)) return;
+    pad.classList.add('custom-layout');
+    const extra=innerHeight<500?16:40;
+    pad.style.height=(Math.max(...sizes.map(s=>s.h))+extra)+'px';
+    groups.forEach((e,i)=>{
+      e.style.width=sizes[i].w+'px';
+      e.style.left=(8+points[i][0]*Math.max(0,pad.clientWidth-sizes[i].w-16))+'px';
+      e.style.top=(8+points[i][1]*Math.max(0,pad.clientHeight-sizes[i].h-16))+'px';
+    });
+  }
+  function overlaps(){
+    const [a,b]=groups.map(e=>e.getBoundingClientRect());
+    return a.left<b.right+4&&a.right+4>b.left&&a.top<b.bottom+4&&a.bottom+4>b.top;
+  }
+  function restore(){
+    const saved=S.get(key(),null);
+    if(valid(saved)){ place(saved); if(overlaps()) natural(); }
+    else natural();
+  }
+  function finish(){
+    drag=null; editing=false; onEdit(false);bar.hidden=true;
+    document.body.classList.remove('arranging');pad.classList.remove('arranging');
+    restore();
+  }
+  btn('기본','layoutDefault',()=>{resetDraft=true;draft=[[0,.5],[1,.5]];place(draft);help.textContent='기본 배치 · 저장하면 적용';});
+  btn('취소','layoutCancel',finish);
+  btn('저장','layoutSave',()=>{
+    if(overlaps()){help.textContent='묶음이 겹쳐 있어. 떨어뜨려 줘';return;}
+    if(resetDraft) S.del(activeKey); else S.set(activeKey,draft);
+    finish();
+  });
+  main.insertBefore(bar,ctl);
+  function start(){
+    ensurePad(); activeKey=key(); resetDraft=false;
+    const saved=S.get(activeKey,null); draft=valid(saved)?saved.map(p=>p.slice()):[[0,.5],[1,.5]];
+    editing=true;onEdit(true);bar.hidden=false;
+    document.body.classList.add('arranging');pad.classList.add('arranging');
+    help.textContent='묶음을 끌어 이동';place(draft);
+  }
+  pad.addEventListener('pointerdown',e=>{
+    if(!editing)return;
+    e.preventDefault();e.stopImmediatePropagation();
+    const i=groups.findIndex(g=>g.contains(e.target));if(i<0)return;
+    const r=groups[i].getBoundingClientRect();
+    drag={i,ox:e.clientX-r.left,oy:e.clientY-r.top,pointer:e.pointerId};
+    pad.setPointerCapture(e.pointerId);
+  },true);
+  pad.addEventListener('pointermove',e=>{
+    if(!editing||!drag||drag.pointer!==e.pointerId)return;
+    e.preventDefault();e.stopImmediatePropagation();
+    const r=pad.getBoundingClientRect(),i=drag.i,g=groups[i];
+    const maxX=Math.max(0,pad.clientWidth-g.offsetWidth-16),maxY=Math.max(0,pad.clientHeight-g.offsetHeight-16);
+    const x=Math.max(0,Math.min(maxX,e.clientX-r.left-drag.ox-8));
+    const y=Math.max(0,Math.min(maxY,e.clientY-r.top-drag.oy-8));
+    g.style.left=(x+8)+'px';g.style.top=(y+8)+'px';
+    resetDraft=false;draft[i]=[maxX?x/maxX:0,maxY?y/maxY:0];
+  },true);
+  for(const event of ['pointerup','pointercancel'])pad.addEventListener(event,e=>{
+    if(!editing)return;e.preventDefault();e.stopImmediatePropagation();drag=null;
+  },true);
+  // Captured drags can still synthesize a click; never let it stamp/zoom while arranging.
+  ctl.addEventListener('click',e=>{if(editing){e.preventDefault();e.stopImmediatePropagation();}},true);
+  const resize=()=>{
+    if(editing){finish();return;} // rotate cancels only the unsaved draft
+    restore();
+  };
+  restore();
+  return {start,resize,destroy(){onEdit(false);document.body.classList.remove('arranging');bar.remove();}};
 }
 
 /* ─────────────── 편집기 ─────────────── */
