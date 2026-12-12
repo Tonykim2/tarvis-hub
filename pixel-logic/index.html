@@ -1,0 +1,1115 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="theme-color" content="#12141f">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>PIXEL LOGIC</title>
+<style>
+  :root{
+    /* 모바일 노노그램 앱들의 공통 배색: 짙은 남색 바탕 + 크림색 보드 + 노란 조작버튼.
+       판 자체가 가장 밝아서 눈이 먼저 보드로 간다. */
+    --bg:#0b1026; --panel:#182148; --line:#2b3768; --ink:#eef1fb; --dim:#8d97bf;
+    --accent:#ffcc3d; --good:#51d88a; --bad:#ff6b7a;
+    --paper:#f7f3e6; --grid:#b8b099; --grid5:#6b7497; --hl:rgba(255,204,61,.22);
+    --cell:26px; --clue:11px;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;height:100%}
+  body{
+    background:var(--bg); color:var(--ink); overflow-x:hidden;
+    font-family:-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Noto Sans KR",system-ui,sans-serif;
+  }
+  /* ---- 배경 아이덴티티 ----
+     노노그램은 「칸을 채워 그림을 만든다」가 전부라, 배경도 같은 말을 해야 한다.
+     세 겹: 픽셀 격자(이 게임의 단위) + 색 글로우(깊이) + 천천히 흐르는 픽셀 블록(생동).
+     전부 CSS 그라디언트라 이미지 요청이 0개이고, 보드보다 반드시 어둡게 유지한다. */
+  #bgfx{position:fixed;inset:0;z-index:0;pointer-events:none;overflow:hidden}
+  #bgfx .glow{
+    position:absolute;inset:-20%;
+    background:
+      radial-gradient(40% 30% at 16% 10%, rgba(255,204,61,.26), transparent 70%),
+      radial-gradient(44% 34% at 86% 20%, rgba(99,196,255,.24), transparent 70%),
+      radial-gradient(58% 42% at 50% 102%, rgba(168,99,255,.28), transparent 74%),
+      radial-gradient(70% 50% at 50% 55%, rgba(5,8,22,.45), transparent 80%);
+  }
+  #bgfx .mesh{
+    position:absolute;inset:0;opacity:.9;
+    background-image:
+      linear-gradient(rgba(255,255,255,.075) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(255,255,255,.075) 1px, transparent 1px);
+    background-size:26px 26px, 26px 26px;
+    mask-image:radial-gradient(130% 120% at 50% 0%, #000 45%, transparent 100%);
+    -webkit-mask-image:radial-gradient(130% 120% at 50% 0%, #000 45%, transparent 100%);
+  }
+  /* 흐르는 블록 — 칠해진 칸이 하나씩 떠다니는 모양. 엘리먼트 9개만 쓰고
+     transform/opacity 만 움직여서 레이아웃 계산이 다시 돌지 않는다 — 푸는 중에 보드가 끊기면 안 된다. */
+  #bgfx i{
+    position:absolute;display:block;border-radius:3px;
+    animation:drift linear infinite;
+    will-change:transform;
+  }
+  @keyframes drift{
+    from{ transform:translate3d(0,14vh,0) rotate(0deg) }
+    to  { transform:translate3d(0,-118vh,0) rotate(190deg) }
+  }
+  @media (prefers-reduced-motion:reduce){ #bgfx i{animation:none;opacity:.35} }
+  #bar,main{position:relative;z-index:1}
+  #bar{
+    display:flex;align-items:center;gap:8px;padding:10px 12px;
+    padding-top:calc(10px + env(safe-area-inset-top));
+    border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--bg);z-index:5;
+  }
+  #bar{background:linear-gradient(180deg,rgba(11,16,38,.96),rgba(11,16,38,.82));backdrop-filter:blur(6px)}
+  #bar h1{font-size:15px;margin:0;letter-spacing:.14em;font-weight:700;flex:1;text-align:center}
+  #bar h1 b{color:var(--accent);font-weight:700}
+  .ghost{
+    background:none;border:1px solid var(--line);color:var(--ink);border-radius:9px;
+    padding:6px 11px;font-size:13px;cursor:pointer;font-family:inherit;min-width:38px;
+  }
+  .ghost:active{background:var(--panel)}
+  .ghost[hidden]{display:none}
+  main{padding:12px;max-width:620px;margin:0 auto}
+
+  /* ---- 목록 ---- */
+  .sect{font-size:12px;color:var(--dim);margin:14px 2px 8px;letter-spacing:.06em}
+  .sect:first-child{margin-top:2px}
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:10px}
+  .card{
+    background:var(--panel);border:1px solid var(--line);border-radius:12px;
+    padding:9px 6px 7px;text-align:center;cursor:pointer;position:relative;
+  }
+  .card:active{transform:scale(.97)}
+  .card canvas{width:64px;height:64px;image-rendering:pixelated;display:block;margin:0 auto}
+  .card .nm{font-size:12px;margin-top:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .card .sz{font-size:10px;color:var(--dim);margin-top:1px}
+  .card.done{border-color:#36506f}
+  .card .tick{position:absolute;top:5px;right:7px;font-size:11px;color:var(--good)}
+  .card .mine{position:absolute;top:5px;left:7px;font-size:10px;color:var(--dim)}
+
+  /* ---- 탭 / 진행률 / 오늘의 퍼즐 ---- */
+  #tabs{display:flex;gap:6px;overflow-x:auto;padding:2px 0 2px;margin-bottom:4px;scrollbar-width:none}
+  #tabs::-webkit-scrollbar{display:none}
+  .tab{
+    flex:0 0 auto;background:var(--panel);border:1px solid var(--line);color:var(--dim);
+    border-radius:999px;padding:7px 13px;font-size:12.5px;cursor:pointer;font-family:inherit;
+  }
+  .tab.on{border-color:var(--accent);color:var(--accent)}
+  .pbar{height:4px;background:var(--panel);border-radius:9px;overflow:hidden;margin:9px 2px 2px}
+  .pbar > i{display:block;height:100%;background:var(--accent);border-radius:9px}
+  .wide{
+    display:flex;align-items:center;gap:11px;background:var(--panel);border:1px solid var(--line);
+    border-radius:12px;padding:10px;cursor:pointer;margin-bottom:10px;
+  }
+  .wide:active{transform:scale(.99)}
+  .wide canvas{width:52px;height:52px;image-rendering:pixelated;flex:0 0 auto;border-radius:6px}
+  .wide .tx{flex:1;min-width:0}
+  .wide .k{font-size:11px;color:var(--dim);letter-spacing:.06em}
+  .wide .v{font-size:14px;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .wide .go{color:var(--accent);font-size:18px;flex:0 0 auto;padding-right:4px}
+  .streak{font-size:11px;color:var(--good);margin-top:3px}
+
+  /* ---- 보드 ---- */
+  /* justify-content:center 는 내용이 넘치면 "왼쪽"을 잘라버리고 스크롤로도 못 간다.
+     safe 를 붙이면 넘칠 때만 flex-start 로 떨어져서 가로단서가 살아난다. */
+  #boardWrap{display:flex;justify-content:safe center;margin-top:4px}
+  .board{display:grid;touch-action:none;user-select:none}
+  .ctop{display:grid}
+  .ctop > div{
+    display:flex;flex-direction:column;justify-content:flex-end;align-items:center;
+    font-size:var(--clue);line-height:1.15;color:#fff;padding-bottom:3px;gap:1px;
+    font-weight:800;font-variant-numeric:tabular-nums;text-shadow:0 1px 2px rgba(0,0,0,.7);
+  }
+  .cleft{display:grid}
+  .cleft > div{
+    display:flex;flex-direction:row;justify-content:flex-end;align-items:center;
+    font-size:var(--clue);line-height:1;color:#fff;padding-right:5px;gap:4px;
+    font-weight:800;font-variant-numeric:tabular-nums;text-shadow:0 1px 2px rgba(0,0,0,.7);
+  }
+  /* 단서 자리를 어둡게 깔고 숫자는 흰색 — 바탕 없이 글자만 떠 있으면
+     폰에서 읽힐 기준이 없다. */
+  .ctop > div, .cleft > div{background:rgba(9,13,32,.55);border-radius:3px}
+  /* 맞춘 줄은 「흐리기」 대신 「초록 취소선」으로 바꾼다. 회색으로만 구분하면
+     폰 화면에서 밝기 차이만 남아 진짜 안 보인다(와이프 피드백 2026-12-13). */
+  /* 끝난 줄도 숫자는 읽힐 수 있어야 한다 — 너무 어둡게 주면 취소선만 남고 통째로 사라진다. */
+  .ctop > div.ok, .cleft > div.ok{color:#97a1c9;font-weight:600;text-shadow:none;opacity:1}
+  .ctop > div.ok span, .cleft > div.ok span{
+    text-decoration:line-through;
+    text-decoration-color:rgba(81,216,138,.9);
+    text-decoration-thickness:1.5px;  /* 단서 글자가 9~11px 라 2px 는 숫자를 덮어버린다 */
+  }
+  /* 5줄 단위 띠 — 단서 영역에서도 몇 번째 줄인지 바로 세어진다 */
+  .ctop > div.band, .cleft > div.band{background:rgba(110,122,166,.34)}
+  .cells{display:grid;background:var(--grid);gap:1px;padding:1px;border-radius:3px;
+    box-shadow:0 0 0 2px var(--grid5)}
+  .cells i{
+    background:var(--paper);display:block;position:relative;font-style:normal;
+  }
+  /* 미지정 칸 가운데에 점 하나 — 「그냥 배경」이 아니라 「아직 안 건드린 칸」으로 읽힌다. */
+  .cells i::before{
+    content:"";position:absolute;left:50%;top:50%;width:2px;height:2px;margin:-1px 0 0 -1px;
+    border-radius:50%;background:rgba(0,0,0,.18);
+  }
+  /* 칠한 칸은 「진한 색」이 아니라 「올라온 블록」이다 — 위는 밝고 아래는 어둡게 깔아서
+     도안 색이 연해도 빈 칸과 제대로 구분된다. 색 대비 하나에 기대지 않는다.
+     box-shadow 는 5칸 굵은선이 이미 쓰고 있어서 배경 그라디언트로 만들었다. */
+  .cells i.f{
+    background-color:var(--pcd,#232a44);
+    background-image:linear-gradient(158deg,
+      rgba(255,255,255,.36) 0%, rgba(255,255,255,.10) 44%,
+      rgba(0,0,0,.05) 56%, rgba(0,0,0,.32) 100%);
+  }
+  .cells i.f::before{display:none}
+  /* ✕ 칸은 바탕을 한 단계 어둡게 깔아서 「여긴 아니다」가 빈 칸과 단번에 구분된다. */
+  .cells i.x{background:#dcd5bf}
+  .cells i.x::before{display:none}
+  .cells i.x::after{
+    content:"";position:absolute;inset:24%;
+    background:
+      linear-gradient(45deg,transparent 38%,#6d6650 38%,#6d6650 62%,transparent 62%),
+      linear-gradient(-45deg,transparent 38%,#6d6650 38%,#6d6650 62%,transparent 62%);
+  }
+  /* 5칸마다 굵은 선 — 단서 숫자를 눈으로 셀 때 기준점이 된다 */
+  .cells i.rt{box-shadow:inset 0 -2px 0 var(--grid5)}
+  .cells i.ct{box-shadow:inset -2px 0 0 var(--grid5)}
+  .cells i.rt.ct{box-shadow:inset 0 -2px 0 var(--grid5), inset -2px 0 0 var(--grid5)}
+  /* 십자 하이라이트 — 지금 짚은 칸의 가로·세로 줄을 띄워서 줄을 잃지 않게 한다 */
+  /* :not() 으로 빈 칸만 집는다 — 그냥 .hl 로 주면 background 단축어가 칠한 칸의
+     입체 그라디언트를 none 으로 지워버린다(특정도가 같아서 나중에 쓴 게 이긴다).
+     강조된 칸이 곧 커서가 선 칸이라, 정확히 거기서 터졌다. */
+  .cells i.hl:not(.f):not(.x){background:#f0e7c6}
+  .cells i.hl.x{background:#d4cbae}
+  .cells i.hl.f{filter:brightness(1.15) saturate(1.08)}
+  .ctop > div.hl, .cleft > div.hl{background:var(--hl);border-radius:3px}
+  /* 커서 — 손가락으로 정확히 쪽집기 어려운 큰 격자에서 D패드로 움직이는 가리킬. */
+  .cells i.cur{z-index:3}
+  .cells i.cur::after{
+    content:"";position:absolute;inset:-2px;z-index:4;
+    border:3px solid var(--accent);border-radius:3px;background:none;
+    box-shadow:0 0 0 2px rgba(0,0,0,.5), 0 0 11px 1px rgba(255,204,61,.6);
+    animation:curpulse 1.3s ease-in-out infinite;
+  }
+  /* ✕ 칸은 ::after 를 이미 쓰고 있어서, 커서가 올라오면 그 칸만 테두리+✕ 를 한 겹에 그린다. */
+  .cells i.cur.x::after{
+    inset:-2px;
+    background:
+      linear-gradient(45deg,transparent 44%,#6d6650 44%,#6d6650 56%,transparent 56%),
+      linear-gradient(-45deg,transparent 44%,#6d6650 44%,#6d6650 56%,transparent 56%);
+  }
+  @keyframes curpulse{ 0%,100%{opacity:1} 50%{opacity:.5} }
+  @media (prefers-reduced-motion:reduce){ .cells i.cur::after{animation:none} }
+
+  /* ---- D패드 ---- */
+  #pad{
+    display:flex;gap:14px;align-items:center;justify-content:center;margin-top:12px;flex-wrap:wrap;
+    background:rgba(24,33,72,.6);border:1px solid var(--line);border-radius:16px;
+    padding:12px 14px;
+  }
+  #pad.off{display:none}
+  .dgrid{display:grid;grid-template-columns:repeat(3,52px);grid-template-rows:repeat(3,46px);gap:5px}
+  .dp{
+    background:#212c58;border:1px solid #3a4780;color:var(--ink);border-radius:11px;
+    font-size:19px;cursor:pointer;font-family:inherit;display:flex;align-items:center;justify-content:center;
+    touch-action:manipulation;
+  }
+  .dp:active{background:var(--accent);color:#1a1300;border-color:var(--accent)}
+  .dp.blank{background:none;border:none;pointer-events:none}
+  .acts{display:flex;flex-direction:column;gap:8px}
+  .act{
+    background:#212c58;border:2px solid #3a4780;color:var(--ink);border-radius:12px;
+    padding:13px 16px;font-size:15px;font-weight:700;cursor:pointer;font-family:inherit;min-width:104px;
+    touch-action:manipulation;
+  }
+  .act:active{transform:scale(.96)}
+  /* 칠하기 버튼은 지금 도안 색으로 칠해둔다 — 누르기 전에 무슨 색이 들어갈지 보인다. */
+  .act.fill{background:var(--pcd,#2b3350);border-color:var(--pc,var(--accent));color:#fff}
+  .act.xm{color:#cfd6f0}
+  #padHint{text-align:center;color:var(--dim);font-size:11.5px;margin-top:8px;line-height:1.5}
+  #padHint.off{display:none}
+
+  /* ---- 하단 조작 ---- */
+  #tools{display:flex;gap:8px;justify-content:center;margin-top:14px;flex-wrap:wrap}
+  .tool{
+    background:var(--panel);border:1px solid var(--line);color:var(--ink);
+    border-radius:10px;padding:9px 14px;font-size:13px;cursor:pointer;font-family:inherit;
+  }
+  /* 칠하기/✕ 는 손가락이 제일 자주 가는 두 개라 크고 노랗게 — 모드를 눈으로 확인하고 누른다 */
+  .tool.big{padding:13px 20px;font-size:16px;font-weight:700;min-width:96px}
+  .tool.big.on{background:var(--accent);color:#1a1300;border-color:var(--accent)}
+  .tool.on{border-color:var(--accent);color:var(--accent)}
+  .tool:active{background:#232841}
+  #status{text-align:center;color:var(--dim);font-size:12px;margin-top:10px;min-height:17px}
+
+  /* ---- 완성 ---- */
+  #win{
+    position:fixed;inset:0;background:rgba(10,12,20,.92);display:flex;
+    flex-direction:column;align-items:center;justify-content:center;gap:14px;z-index:20;padding:20px;
+  }
+  #win canvas{width:200px;height:200px;image-rendering:pixelated}
+  #win .t{font-size:22px;font-weight:700}
+  #win .s{font-size:13px;color:var(--dim)}
+  #win .row{display:flex;gap:10px;margin-top:6px}
+
+  /* ---- 편집기 ---- */
+  #ed input,#ed select{
+    background:var(--panel);border:1px solid var(--line);color:var(--ink);
+    border-radius:9px;padding:8px 10px;font-size:13px;font-family:inherit;
+  }
+  #ed .frm{display:flex;gap:8px;align-items:center;justify-content:center;flex-wrap:wrap;margin-bottom:12px}
+  #ed .frm input[type=text]{width:130px}
+  #edMsg{text-align:center;font-size:12.5px;margin-top:12px;line-height:1.5;min-height:34px}
+  #edMsg.ok{color:var(--good)} #edMsg.bad{color:var(--bad)}
+  textarea{
+    width:100%;height:150px;background:var(--panel);border:1px solid var(--line);
+    color:var(--ink);border-radius:10px;padding:10px;font-size:12px;
+    font-family:ui-monospace,Menlo,monospace;margin-top:10px;
+  }
+</style>
+</head>
+<body>
+<div id="bgfx" aria-hidden="true"><div class="glow"></div><div class="mesh"></div></div>
+<header id="bar">
+  <button class="ghost" id="back" hidden>←</button>
+  <h1 id="title">PIXEL LOGIC</h1>
+  <button class="ghost" id="newBtn">✏️</button>
+</header>
+<main id="main"></main>
+
+<script>
+/* PUZZLES:BEGIN */
+const PUZZLES = [{"id":"heart","name":"하트","group":"기본","hue":345,"rows":["..........","..##..##..",".########.","##########","##########",".########.","..######..","...####...","....##....",".........."],"unique":true},{"id":"star","name":"별","group":"기본","hue":45,"rows":["....##....","....##....","...####...","##########",".########.","..######..","..######..",".###..###.",".##....##.",".........."],"unique":true},{"id":"mushroom","name":"버섯","group":"사물","hue":15,"rows":["..........","..######..","##########","##.####.##",".########.","...####...","...####...","...####...","..######..",".........."],"unique":true},{"id":"ghost","name":"유령","group":"생물","hue":265,"rows":["...####...","..######..",".########.",".##.##.##.",".########.",".########.",".########.",".########.",".##.##.##.",".........."],"unique":true},{"id":"key","name":"열쇠","group":"사물","hue":40,"rows":["..........","..####....",".##..##...",".##..##...","..####....","...##.....","...##.....","...####...","...##.....","...###...."],"unique":true},{"id":"crown","name":"왕관","group":"사물","hue":50,"rows":["..........","#...##...#","##..##..##","##.####.##","##########","##########","##.####.##","##########","..........",".........."],"unique":true},{"id":"umbrella","name":"우산","group":"사물","hue":200,"rows":["....##....","..######..",".########.","##########","....##....","....##....","....##....","....##....","..####....","..##......"],"unique":true},{"id":"fish","name":"물고기","group":"생물","hue":190,"rows":["..........","..........","...####...",".######.##","##.######.","#########.",".######.##","...####...","..........",".........."],"unique":true},{"id":"leaf","name":"나뭇잎","group":"자연","hue":120,"rows":["......###.","....#####.","..#######.",".########.","##########",".########.","..######..","...####...","...##.....","..##......"],"unique":true},{"id":"bomb","name":"폭탄","group":"사물","hue":0,"rows":["........##",".......#..","....##.#..","..######..",".########.","##########","##########",".########.","..######..","...####..."],"unique":true},{"id":"anchor","name":"닻","group":"사물","hue":210,"rows":["...####...","...#..#...","...####...","....##....",".########.","....##....","....##....","#...##...#","##.####.##",".########."],"unique":true},{"id":"house","name":"집","group":"사물","hue":25,"rows":["....##....","...####...","..######..",".########.","##########",".########.",".###..###.",".###..###.",".###..###.",".........."],"unique":true},{"id":"cactus","name":"선인장","group":"자연","hue":110,"rows":["....##....","#...##...#","#...##...#","##..##..##",".#..##..#.","....##....","....##....","....##....","...####...",".........."],"unique":true},{"id":"duck","name":"오리","group":"생물","hue":55,"rows":["..........","...####...","..##.##...","..######..","..########","..######..",".########.","##########","##########",".######..."],"unique":true},{"id":"moon","name":"달","group":"자연","hue":50,"rows":["...####...","..####....",".####.....","####......","####......","####......",".####.....","..####....","...####...",".........."],"unique":true},{"id":"cat","name":"고양이","group":"생물","hue":30,"rows":["...............",".##.........##.",".###.......###.",".####.....####.",".#############.",".#############.",".##.#######.##.",".##.#######.##.",".#############.",".####.###.####.",".#############.",".##.#######.##.",".#############.","..###########..","..............."],"unique":true},{"id":"snowman","name":"눈사람","group":"자연","hue":195,"rows":[".....#####.....","....#######....","....#.###.#....","....#######....",".....#####.....","...#########...","#.###########.#",".#############.",".#############.",".######.######.",".#############.","..###########..","...#########...","...............","..............."],"unique":true},{"id":"owl","name":"부엉이","group":"생물","hue":35,"rows":[".##.........##.",".###.......###.",".#############.","###############","##...#####...##","##.#.##.##.#.##","##...#####...##","###############",".#############.",".#############.",".##.#######.##.",".#############.","..###########..","...##.....##...","..####...####.."],"unique":true},{"id":"rocket","name":"로켓","group":"사물","hue":350,"rows":[".......#.......","......###......",".....#####.....","....#######....","....##...##....","....##...##....","....#######....","....#######....","....#######....","...#########...","..###########..",".##..#####..##.",".##..#####..##.","......###......",".......#......."],"unique":true},{"id":"robot","name":"로봇","group":"사물","hue":185,"rows":["....#.....#....","....#.....#....","..###########..","..#.#######.#..","..###########..","..##.#####.##..","..###########..","..####...####..","..###########..","..###########..","....#######....","..#.#######.#..","..#.#######.#..","....##...##....","....##...##...."],"unique":true},{"id":"gamepad","name":"게임패드","group":"사물","hue":270,"rows":["...............","...............","..###########..",".#############.","###############","##.##.....##.##","#.###.....###.#","##.##.....##.##","###############","###############",".#############.","..###.....###..","..##.......##..","...............","..............."],"unique":true},{"id":"dino","name":"공룡","group":"생물","hue":130,"rows":["...............",".........#####.","........#######","........##.####","........#######",".#......#######",".##....########",".##############",".##############",".##############","..############.","...###...###...","...###...###...","..####...####..","..............."],"unique":true},{"id":"octopus","name":"문어","group":"생물","hue":300,"rows":["....#######....","...#########...","..###########..","..##.#####.##..","..###########..","..###########..","..###########..","...#########...","..#.#.#.#.#.#..",".##.#.#.#.#.##.",".#..#.#.#.#..#.",".#..#.#.#.#..#.",".#...........#.","...............","..............."],"unique":true},{"id":"whale","name":"고래","group":"생물","hue":205,"rows":["...#...........","..#.#..........","...#...........","...#######.....","..#########....",".###########.##","##############.","##.##########..","##############.",".###########.##","..#########....","...#######.....","...............","...............","..............."],"unique":true},{"id":"butterfly","name":"나비","group":"생물","hue":320,"rows":["..###.....###..",".#####...#####.","#######.#######","#######.#######",".#####.#.#####.","..###..#..###..",".......#.......","..###..#..###..",".#####.#.#####.","#######.#######","#######.#######",".#####...#####.","..###.....###..","...............","..............."],"unique":true},{"id":"castle","name":"성","group":"사물","hue":230,"rows":["##.##.....##.##","###############","###############",".#############.",".#############.",".####.###.####.",".####.###.####.",".#############.",".#############.",".#####...#####.",".#####...#####.",".#####...#####.","###############","###############","..............."],"unique":true},{"id":"crab","name":"게","group":"생물","hue":10,"rows":["..##.......##..",".####.....####.",".#..#.....#..#.",".####.....####.","..###.....###..","...#########...","..###########..",".#############.",".##.#######.##.",".#############.","..###########..",".#############.","#.##.......##.#","#..#.......#..#","..............."],"unique":true},{"id":"lighthouse","name":"등대","group":"사물","hue":5,"rows":[".......#.......","....#######....","....#.....#....","....#######....","...#########...",".....#####.....",".....#####.....","....##...##....","....#######....","....##...##....","...#########...","...#########...","..###########..",".#############.","###############"],"unique":true},{"id":"snail","name":"달팽이","group":"생물","hue":95,"rows":["............#.#","............#.#","...#######..##.","..#########.##.",".###.....####..",".##..###..#####",".##.##.##.#####",".##.##.##.#####",".##..###..#####",".###.....######","..###########..","#..##########..","#.############.",".#############.","..............."],"unique":true},{"id":"teapot","name":"찻주전자","group":"사물","hue":165,"rows":["...............",".....###.......","....#####......","..#########....",".###########...","###########.##.","##.#########.#.","#..#########.#.","#...########.#.",".###########.#.",".##########.##.","..#########....","...#######.....","...............","..............."],"unique":true},{"id":"mechacat","name":"깡통고양이","group":"쇼케이스","hue":190,"rows":["...##..........##...","..####........####..","..################..","..################..","..###...####...###..","..###...####...###..","..################..","..#####......#####..","..################..","...##############...","....############....",".......######.......","....############....","..################..","..################..","....############....","....############....","....############....","....####....####....","...#####....#####..."],"unique":true}];
+/* PUZZLES:END */
+
+/* ─────────────── 솔버 ───────────────
+   문제가 '풀 수 있는가'가 아니라 '답이 하나뿐인가'를 본다.
+   답이 둘 이상이면 단서만으로 그림을 확정할 수 없고,
+   플레이어는 정답을 맞혀놓고도 틀렸다는 화면을 보게 된다. */
+function clueOf(line){
+  const out=[]; let run=0;
+  for(const v of line){ if(v) run++; else if(run){ out.push(run); run=0; } }
+  if(run) out.push(run);
+  return out.length?out:[0];
+}
+function cluesFor(grid){
+  const h=grid.length, w=grid[0].length;
+  const rows=grid.map(r=>clueOf(r));
+  const cols=[];
+  for(let x=0;x<w;x++){ const c=[]; for(let y=0;y<h;y++) c.push(grid[y][x]); cols.push(clueOf(c)); }
+  return {rows,cols,w,h};
+}
+function rowCandidates(clue,w){
+  const blocks=clue.filter(n=>n>0), out=[];
+  (function place(i,start,mask){
+    if(i===blocks.length){ out.push(mask); return; }
+    let rest=-1; for(let k=i;k<blocks.length;k++) rest+=blocks[k]+1;
+    for(let s=start;s+rest<w+1&&s+blocks[i]<=w;s++){
+      let m=mask;
+      for(let k=0;k<blocks[i];k++) m|=(1<<(s+k));
+      place(i+1,s+blocks[i]+1,m);
+    }
+  })(0,0,0);
+  return out;
+}
+/* 세로줄의 윗부분만 정해진 상태에서, 남은 칸으로 단서를 끝낼 수 있는지. */
+function colPrefixOk(bits,known,clue,h){
+  const blocks=clue.filter(n=>n>0);
+  let idx=0, run=0;
+  for(let y=0;y<known;y++){
+    if(bits&(1<<y)){
+      run++;
+      if(idx>=blocks.length||run>blocks[idx]) return false;
+    }else if(run>0){
+      if(run!==blocks[idx]) return false;
+      idx++; run=0;
+    }
+  }
+  const left=h-known;
+  let need=0;
+  if(run>0){
+    need=blocks[idx]-run;
+    for(let i=idx+1;i<blocks.length;i++) need+=1+blocks[i];
+  }else{
+    const n=blocks.length-idx;
+    if(n>0){ for(let i=idx;i<blocks.length;i++) need+=blocks[i]; need+=n-1; }
+  }
+  return need<=left;
+}
+function countSolutions(rowClues,colClues,w,h,limit){
+  limit=limit||2;
+  const cands=rowClues.map(c=>rowCandidates(c,w));
+  for(const c of cands) if(!c.length) return 0;
+  const colBits=new Array(w).fill(0);
+  let found=0;
+  (function dfs(y){
+    if(found>=limit) return;
+    if(y===h){
+      for(let x=0;x<w;x++) if(!colPrefixOk(colBits[x],h,colClues[x],h)) return;
+      found++; return;
+    }
+    for(const m of cands[y]){
+      for(let x=0;x<w;x++) if(m&(1<<x)) colBits[x]|=(1<<y);
+      let ok=true;
+      for(let x=0;x<w;x++) if(!colPrefixOk(colBits[x],y+1,colClues[x],h)){ ok=false; break; }
+      if(ok) dfs(y+1);
+      for(let x=0;x<w;x++) if(m&(1<<x)) colBits[x]&=~(1<<y);
+      if(found>=limit) return;
+    }
+  })(0);
+  return found;
+}
+
+/* ─────────────── 저장 ─────────────── */
+const S={
+  get(k,d){ try{ const v=localStorage.getItem(k); return v==null?d:JSON.parse(v); }catch(e){ return d; } },
+  set(k,v){ try{ localStorage.setItem(k,JSON.stringify(v)); }catch(e){} },
+  del(k){ try{ localStorage.removeItem(k); }catch(e){} }
+};
+const solved=()=>S.get('pl.solved',[]);
+const markSolved=id=>{ const s=solved(); if(!s.includes(id)){ s.push(id); S.set('pl.solved',s); } };
+const custom=()=>S.get('pl.custom',[]);
+
+/* 설정 — 기기마다 다르니까 기본값은 다 켜둔 쪽으로 두고 끄는 건 선택으로. */
+const OPT={
+  get(k,d){ const o=S.get('pl.opt',{}); return k in o ? o[k] : d; },
+  set(k,v){ const o=S.get('pl.opt',{}); o[k]=v; S.set('pl.opt',o); }
+};
+
+/* 중단한 판 — 칠한 칸이 있고 아직 안 푸른 문제만 이어하기에 올린다. */
+function inProgress(){
+  const done=solved();
+  const id=S.get('pl.last',null);
+  if(!id||done.includes(id)) return null;
+  const p=findPuzzle(id); if(!p) return null;
+  const g=S.get('pl.g.'+id,null);
+  if(!Array.isArray(g)||!g.some(r=>Array.isArray(r)&&r.some(v=>v))) return null;
+  const n=p.rows.length;
+  let fill=0,need=0;
+  for(let y=0;y<n;y++) for(let x=0;x<n;x++){
+    if(p.rows[y][x]==='#') need++;
+    if(g[y]&&g[y][x]===1) fill++;
+  }
+  return {p,pct:need?Math.min(100,Math.round(fill*100/need)):0};
+}
+
+/* 오늘의 퍼즐 — 날짜를 씨앗으로 고르므로 서버 없이도 같은 날엔 항상 같은 문제가 나온다. */
+function today(){ const d=new Date(); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }
+function dailyPick(){
+  const pool=PUZZLES;
+  if(!pool.length) return null;
+  const k=today();
+  let h=2166136261;
+  for(let i=0;i<k.length;i++){ h^=k.charCodeAt(i); h=Math.imul(h,16777619); }
+  return pool[(h>>>0)%pool.length];
+}
+function dailyState(){
+  const st=S.get('pl.daily',{last:null,streak:0});
+  return {done:st.last===today(),streak:st.streak||0,last:st.last};
+}
+/* 하루 건너뛰면 연속기록은 1부터 다시. 끄겨도 푸는 데엔 지장 없다. */
+function dailyDone(){
+  const st=S.get('pl.daily',{last:null,streak:0});
+  const t=today();
+  if(st.last===t) return;
+  const y=new Date(Date.now()-86400000);
+  const yk=y.getFullYear()+'-'+String(y.getMonth()+1).padStart(2,'0')+'-'+String(y.getDate()).padStart(2,'0');
+  S.set('pl.daily',{last:t,streak:st.last===yk?(st.streak||0)+1:1});
+}
+
+function allPuzzles(){
+  return PUZZLES.concat(custom().map(c=>Object.assign({},c,{group:'내 문제',mine:true})));
+}
+function findPuzzle(id){ return allPuzzles().find(p=>p.id===id); }
+function toGrid(rows){ return rows.map(r=>[...r].map(c=>c==='#'?1:0)); }
+const colorOf=p=>`hsl(${p.hue} 70% 58%)`;
+/* 칠한 칸은 같은 색의 어두운 쪽을 쓴다 — 크림색 보드 위에 노랑·연노랑 계열을 그대로 쓰면
+   칠한 칸과 빈 칸이 구분이 안 된다(와이프 피드백 2026-12-13). */
+const colorDarkOf=p=>`hsl(${p.hue} 58% 34%)`;
+
+/* 배경 픽셀 블록 — 9개 고정. 좌표는 살짝 틀어지게 박아뒀다(랜덤이면 새로고칠 때마다 배경이 바뀐다). */
+(function bgBlocks(){
+  const host=document.getElementById('bgfx');
+  if(!host) return;
+  const C=['255,204,61','99,196,255','168,99,255','255,255,255','81,216,138'];
+  [[6,34,0,58],[22,18,7,46],[41,26,3,64],[58,14,11,52],[73,30,0,70],
+   [88,22,8,44],[31,40,5,80],[66,44,2,56],[14,48,9,62]].forEach(([l,s,ci,dur])=>{
+    const i=document.createElement('i');
+    i.style.left=l+'vw'; i.style.width=s+'px'; i.style.height=s+'px';
+    i.style.background='rgba('+C[ci%C.length]+',.14)';
+    i.style.boxShadow='inset 0 0 0 1px rgba('+C[ci%C.length]+',.30)';
+    i.style.animationDuration=dur+'s';
+    i.style.animationDelay=-(dur*((l%7)/7))+'s';
+    host.appendChild(i);
+  });
+})();
+
+/* ─────────────── 화면 전환 ─────────────── */
+const main=document.getElementById('main');
+const back=document.getElementById('back');
+const newBtn=document.getElementById('newBtn');
+const titleEl=document.getElementById('title');
+let leave=null;
+
+function show(what,arg){
+  if(leave){ leave(); leave=null; }
+  main.innerHTML='';
+  document.querySelectorAll('#win').forEach(n=>n.remove());
+  if(what==='menu'){ back.hidden=true; newBtn.hidden=false; titleEl.textContent='PIXEL LOGIC'; renderMenu(); }
+  if(what==='play'){ back.hidden=false; newBtn.hidden=true; renderPlay(arg); }
+  if(what==='edit'){ back.hidden=false; newBtn.hidden=true; titleEl.textContent='문제 만들기'; renderEditor(); }
+  location.hash = what==='menu' ? '' : (what==='play' ? '#p/'+arg : '#new');
+}
+back.onclick=()=>show('menu');
+newBtn.onclick=()=>show('edit');
+window.addEventListener('hashchange',route);
+function route(){
+  const h=location.hash;
+  if(h.startsWith('#p/')){ const id=h.slice(3); if(findPuzzle(id)){ show('play',id); return; } }
+  if(h==='#new'){ show('edit'); return; }
+  show('menu');
+}
+
+/* ─────────────── 목록 ─────────────── */
+function thumb(p,px){
+  const n=p.rows.length, c=document.createElement('canvas');
+  c.width=c.height=n*px;
+  const g=c.getContext('2d');
+  g.fillStyle='#232841'; g.fillRect(0,0,c.width,c.height);
+  g.fillStyle=colorOf(p);
+  for(let y=0;y<n;y++) for(let x=0;x<n;x++)
+    if(p.rows[y][x]==='#') g.fillRect(x*px,y*px,px,px);
+  return c;
+}
+/* 난이도는 격자 크기로 가른다 — 10×10 쉬움, 15×15 보통, 그 위는 어려움.
+   칸이 커질수록 한 줄에서 따져야 할 경우의 수가 늘어나는 게 노노그램 난이도의 본체다. */
+function tierOf(p){
+  const n=p.rows.length;
+  if(p.mine) return '내 문제';
+  if(n<=10) return '쉬움';
+  if(n<=15) return '보통';
+  return '어려움';
+}
+const TIERS=['쉬움','보통','어려움','내 문제'];
+/* 탭만 바꾸는 재그리기. show('menu') 을 타면 해시까지 건드려서 뒤로가기 기록이 더러워진다. */
+function renderMenu0(){ main.innerHTML=''; renderMenu(); }
+
+function renderMenu(){
+  const done=solved(), list=allPuzzles();
+
+  /* 오늘의 퍼즐 */
+  const dp=dailyPick(), ds=dailyState();
+  if(dp){
+    const row=document.createElement('div'); row.className='wide';
+    row.appendChild(ds.done?thumb(dp,4):(()=>{
+      const c=document.createElement('canvas'); c.width=c.height=52;
+      const x=c.getContext('2d');
+      x.fillStyle='#232841'; x.fillRect(0,0,52,52);
+      x.fillStyle='#39405f'; x.font='bold 24px sans-serif';
+      x.textAlign='center'; x.textBaseline='middle'; x.fillText('?',26,28);
+      return c;
+    })());
+    const tx=document.createElement('div'); tx.className='tx';
+    const k=document.createElement('div'); k.className='k'; k.textContent='오늘의 퍼즐';
+    const v=document.createElement('div'); v.className='v';
+    v.textContent=(ds.done?'✓ '+dp.name:'???')+' · '+dp.rows.length+'×'+dp.rows.length;
+    tx.appendChild(k); tx.appendChild(v);
+    if(ds.streak>1){ const s=document.createElement('div'); s.className='streak'; s.textContent='🔥 '+ds.streak+'일 연속'; tx.appendChild(s); }
+    const go=document.createElement('div'); go.className='go'; go.textContent='›';
+    row.appendChild(tx); row.appendChild(go);
+    row.onclick=()=>show('play',dp.id);
+    main.appendChild(row);
+  }
+
+  /* 이어하기 */
+  const ip=inProgress();
+  if(ip){
+    const row=document.createElement('div'); row.className='wide';
+    const c=document.createElement('canvas'); c.width=c.height=52;
+    const x=c.getContext('2d');
+    x.fillStyle='#232841'; x.fillRect(0,0,52,52);
+    x.fillStyle='#39405f'; x.font='bold 24px sans-serif';
+    x.textAlign='center'; x.textBaseline='middle'; x.fillText('?',26,28);
+    row.appendChild(c);
+    const tx=document.createElement('div'); tx.className='tx';
+    const k=document.createElement('div'); k.className='k'; k.textContent='이어하기';
+    const v=document.createElement('div'); v.className='v';
+    v.textContent='??? · '+ip.p.rows.length+'×'+ip.p.rows.length+' · '+ip.pct+'%';
+    tx.appendChild(k); tx.appendChild(v);
+    const go=document.createElement('div'); go.className='go'; go.textContent='›';
+    row.appendChild(tx); row.appendChild(go);
+    row.onclick=()=>show('play',ip.p.id);
+    main.appendChild(row);
+  }
+
+  /* 난이도 탭 */
+  const tiers=TIERS.filter(t=>list.some(p=>tierOf(p)===t));
+  let cur=S.get('pl.tab',tiers[0]);
+  if(!tiers.includes(cur)) cur=tiers[0];
+  const tabs=document.createElement('div'); tabs.id='tabs';
+  tiers.forEach(t=>{
+    const items=list.filter(p=>tierOf(p)===t);
+    const d=items.filter(p=>done.includes(p.id)).length;
+    const b=document.createElement('button');
+    b.className='tab'+(t===cur?' on':'');
+    b.textContent=`${t} ${d}/${items.length}`;
+    b.onclick=()=>{ S.set('pl.tab',t); renderMenu0(); };
+    tabs.appendChild(b);
+  });
+  main.appendChild(tabs);
+
+  const items=list.filter(p=>tierOf(p)===cur);
+  const dcnt=items.filter(p=>done.includes(p.id)).length;
+  const bar=document.createElement('div'); bar.className='pbar';
+  const fillEl=document.createElement('i');
+  fillEl.style.width=(items.length?Math.round(dcnt*100/items.length):0)+'%';
+  bar.appendChild(fillEl);
+  main.appendChild(bar);
+
+  const top=document.createElement('div');
+  top.className='sect';
+  top.textContent=`${done.filter(id=>findPuzzle(id)).length} / ${list.length} 완성`;
+  main.appendChild(top);
+
+  const groups=[];
+  items.forEach(p=>{
+    let g=groups.find(g=>g.name===p.group);
+    if(!g){ g={name:p.group,items:[]}; groups.push(g); }
+    g.items.push(p);
+  });
+
+  groups.forEach(g=>{
+    const h=document.createElement('div'); h.className='sect'; h.textContent=g.name;
+    main.appendChild(h);
+    const wrap=document.createElement('div'); wrap.className='grid';
+    g.items.forEach(p=>{
+      const isDone=done.includes(p.id);
+      const card=document.createElement('div');
+      card.className='card'+(isDone?' done':'');
+      if(isDone){
+        card.appendChild(thumb(p,4));
+      }else{
+        const c=document.createElement('canvas');
+        c.width=c.height=64;
+        const ctx=c.getContext('2d');
+        ctx.fillStyle='#232841'; ctx.fillRect(0,0,64,64);
+        ctx.fillStyle='#39405f'; ctx.font='bold 26px sans-serif';
+        ctx.textAlign='center'; ctx.textBaseline='middle';
+        ctx.fillText('?',32,34);
+        card.appendChild(c);
+      }
+      const nm=document.createElement('div'); nm.className='nm';
+      nm.textContent=isDone?p.name:'???';
+      const sz=document.createElement('div'); sz.className='sz';
+      sz.textContent=p.rows.length+'×'+p.rows.length;
+      card.appendChild(nm); card.appendChild(sz);
+      if(isDone){ const t=document.createElement('div'); t.className='tick'; t.textContent='✓'; card.appendChild(t); }
+      if(p.mine){ const m=document.createElement('div'); m.className='mine'; m.textContent='내'; card.appendChild(m); }
+      card.onclick=()=>show('play',p.id);
+      wrap.appendChild(card);
+    });
+    main.appendChild(wrap);
+  });
+
+  if(custom().length){
+    const btn=document.createElement('button');
+    btn.className='tool'; btn.style.margin='16px auto 0'; btn.style.display='block';
+    btn.textContent='내 문제 내보내기';
+    btn.onclick=()=>{
+      const txt=custom().map(c=>`${c.id} | ${c.name} | 내 문제 | ${c.hue}\n${c.rows.join('\n')}`).join('\n\n');
+      const ta=document.createElement('textarea'); ta.value=txt; ta.readOnly=true;
+      btn.replaceWith(ta); ta.select();
+    };
+    main.appendChild(btn);
+  }
+}
+
+/* ─────────────── 플레이 ─────────────── */
+function renderPlay(id){
+  const p=findPuzzle(id);
+  if(!p){ show('menu'); return; }
+  const sol=toGrid(p.rows);
+  const n=sol.length;
+  const {rows:rc,cols:cc}=cluesFor(sol);
+  titleEl.textContent = solved().includes(id) ? p.name : '???';
+
+  const key='pl.g.'+id;
+  let g=S.get(key,null);
+  if(!Array.isArray(g)||g.length!==n||g.some(r=>!Array.isArray(r)||r.length!==n))
+    g=Array.from({length:n},()=>new Array(n).fill(0));
+
+  const clueCols=Math.max(...rc.map(c=>c.length));
+  const clueRows=Math.max(...cc.map(c=>c.length));
+  // 가로로 넘치면 격자 오른쪽이 잘려서 못 푼다. 단서칸·칸새(1px)까지 넣고 거꾸로 푼다:
+  //   clueCols*0.8c + n*c + (n+1) + clueCols <= avail
+  const avail=Math.min(document.documentElement.clientWidth-24,560);
+  const fit=(avail-(n+1)-clueCols)/(n+clueCols*0.8);
+  /* 크게 보기 — 칸을 키우면 화면 밖으로 나가므로 보드를 가로로 스크롤하게 둔다.
+     D패드로 커서를 옮기면 그 칸이 보이도록 자동으로 따라간다. */
+  const zoom=OPT.get('zoom',1);
+  // 25칸짜리는 14px 바닥에 걸려 폭을 넘겼고, 넘친 쪽(가로단서)이 잘려 안 보였다.
+  // 기본 배율은 "한 화면에 다 들어오는 것"이 우선 — 작아서 손가락으로 못 집는 건 D패드가 맡는다.
+  const base=Math.max(11,Math.min(34,Math.floor(fit)));
+  const cell=Math.max(10,Math.min(52,Math.round(base*zoom)));
+  const lw=Math.ceil(cell*0.8)*clueCols;
+  const lh=Math.ceil(cell*0.78)*clueRows;
+  const totalW=lw+n*cell+(n+1);
+
+  const wrap=document.createElement('div'); wrap.id='boardWrap';
+  wrap.style.overflowX='auto';
+  // safe center 미지원 브라우저용 보강 — 넘치면 무조건 왼쪽 정렬.
+  // 빈 문자열을 넣어 인라인 스타일을 비워야 스타일시트의 safe center 가 살아난다.
+  wrap.style.justifyContent=(zoom>1||totalW>avail)?'flex-start':'';
+  const board=document.createElement('div');
+  board.className='board';
+  board.style.gridTemplateColumns=lw+'px auto';
+  board.style.gridTemplateRows=lh+'px auto';
+  board.style.setProperty('--cell',cell+'px');
+  board.style.setProperty('--clue',Math.max(9,Math.round(cell*0.42))+'px');
+  board.style.setProperty('--pc',colorOf(p));
+  board.style.setProperty('--pcd',colorDarkOf(p));
+
+  board.appendChild(document.createElement('div')); // 모서리
+
+  const top=document.createElement('div'); top.className='ctop';
+  top.style.gridTemplateColumns=`repeat(${n},${cell}px)`;
+  top.style.gap='1px'; top.style.paddingLeft='1px';
+  const topCells=cc.map((c,i)=>{
+    const d=document.createElement('div');
+    if(Math.floor(i/5)%2===1) d.classList.add('band');
+    c.forEach(v=>{ const s=document.createElement('span'); s.textContent=v; d.appendChild(s); });
+    top.appendChild(d); return d;
+  });
+  board.appendChild(top);
+
+  const left=document.createElement('div'); left.className='cleft';
+  left.style.gridTemplateRows=`repeat(${n},${cell}px)`;
+  left.style.gap='1px'; left.style.paddingTop='1px';
+  const leftCells=rc.map((c,i)=>{
+    const d=document.createElement('div');
+    if(Math.floor(i/5)%2===1) d.classList.add('band');
+    c.forEach(v=>{ const s=document.createElement('span'); s.textContent=v; d.appendChild(s); });
+    left.appendChild(d); return d;
+  });
+  board.appendChild(left);
+
+  const cells=document.createElement('div'); cells.className='cells';
+  cells.style.gridTemplateColumns=`repeat(${n},${cell}px)`;
+  cells.style.gridTemplateRows=`repeat(${n},${cell}px)`;
+  const nodes=[];
+  for(let y=0;y<n;y++) for(let x=0;x<n;x++){
+    const i=document.createElement('i');
+    i.dataset.x=x; i.dataset.y=y;
+    if(x%5===4&&x!==n-1) i.classList.add('ct');
+    if(y%5===4&&y!==n-1) i.classList.add('rt');
+    cells.appendChild(i); nodes.push(i);
+  }
+  board.appendChild(cells);
+  wrap.appendChild(board);
+  main.appendChild(wrap);
+
+  /* 조작 */
+  let mode='fill';
+  const tools=document.createElement('div'); tools.id='tools';
+  const bFill=mk('■ 칠하기',()=>setMode('fill')); bFill.classList.add('big');
+  const bX=mk('✕ 표시',()=>setMode('x')); bX.classList.add('big');
+  const bUndo=mk('↶',()=>undo());
+  const bRedo=mk('↷',()=>redo());
+  const bHint=mk('힌트',hint);
+  const bZoom=mk('🔍',()=>{
+    const z=OPT.get('zoom',1);
+    OPT.set('zoom', z>=1.8 ? 1 : Math.round((z+0.4)*10)/10);
+    save(); show('play',id);
+  });
+  const bPad=mk('🎮',()=>{
+    const on=!padOn();
+    OPT.set('pad',on);
+    pad.classList.toggle('off',!on); padHint.classList.toggle('off',!on);
+    bPad.classList.toggle('on',on);
+    if(on){ drawCur(); status.textContent='방향키 켬 — 칸을 눌러도 바로 칠해지지 않는다'; }
+    else { nodes.forEach(el=>el.classList.remove('cur')); status.textContent='방향키 끔 — 칸을 눌러 바로 칠한다'; }
+    syncBig();
+  });
+  const bReset=mk('처음부터',()=>{
+    if(!confirm('이 판을 지울까?')) return;
+    push();
+    g=Array.from({length:n},()=>new Array(n).fill(0));
+    S.del(key); paint();
+  });
+  [bFill,bX,bUndo,bRedo,bHint,bZoom,bPad,bReset].forEach(b=>tools.appendChild(b));
+  main.appendChild(tools);
+
+  /* D패드 — 큰 격자에서 손가락으로 칸을 정확히 찍기 어려운 문제를 커서로 푸는 조작.
+     방향키는 칸을 옮기기만 하고, 칠하기·✕ 는 별도 버튼이라 잘못 눌러 칠해지는 일이 없다. */
+  /* 폰·태블릿에선 기본으로 켜둔다. 아이콘 뒤에 숨겨둔 쪽은 「어디 있는지 아는 사람만 쓰는 기능」이었고,
+     정작 손가락으로 못 집어서 힘들다는 피드백은 그 기능을 모를 때 나온다. */
+  const coarse = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+  const padOn = ()=>OPT.get('pad', coarse);
+  let cx=0, cy=0;
+  const pad=document.createElement('div'); pad.id='pad';
+  const dg=document.createElement('div'); dg.className='dgrid';
+  const PADKEYS=[['',0,0],['▲',0,-1],['',0,0],['◀',-1,0],['',0,0],['▶',1,0],['',0,0],['▼',0,1],['',0,0]];
+  const held=[];
+  PADKEYS.forEach(([t,dx,dy])=>{
+    const b=document.createElement('button');
+    if(!t){ b.className='dp blank'; dg.appendChild(b); return; }
+    b.className='dp'; b.textContent=t;
+    /* 눌러 있으면 연속 이동 — 20칸 거리를 끝에서 끝으로 옮기려고 20번 두드리는 건 노동이다. */
+    b.addEventListener('pointerdown',ev=>{
+      ev.preventDefault();
+      move(dx,dy);
+      held.push(setTimeout(()=>{ held.push(setInterval(()=>move(dx,dy),85)); },320));
+    });
+    dg.appendChild(b);
+  });
+  const stopHold=()=>{ while(held.length){ const h=held.pop(); clearTimeout(h); clearInterval(h); } };
+  ['pointerup','pointercancel','pointerleave'].forEach(e=>dg.addEventListener(e,stopHold));
+  window.addEventListener('pointerup',stopHold);
+  const acts=document.createElement('div'); acts.className='acts';
+  const aFill=document.createElement('button');
+  aFill.className='act fill'; aFill.textContent='■ 칠하기';
+  aFill.onclick=()=>stamp(1);
+  const aX=document.createElement('button');
+  aX.className='act xm'; aX.textContent='✕ 표시';
+  aX.onclick=()=>stamp(2);
+  acts.appendChild(aFill); acts.appendChild(aX);
+  pad.appendChild(dg); pad.appendChild(acts);
+  /* ■ 칠하기 버튼을 도안 색으로 칠해놨는데, 색 변수는 board 에 박혀 있어서
+     형제 엘리먼트인 pad 에는 상속이 안 온다. 동일한 값을 여기에도 올린다. */
+  pad.style.setProperty('--pc',colorOf(p));
+  pad.style.setProperty('--pcd',colorDarkOf(p));
+  main.appendChild(pad);
+  const padHint=document.createElement('div'); padHint.id='padHint';
+  padHint.textContent='칸을 눌러 집고(눌러도 칠해지지 않아) ■/✕ 로 칠한다 · 끌었을 때만 한 줄이 칠해진다';
+  main.appendChild(padHint);
+  if(!padOn()){ pad.classList.add('off'); padHint.classList.add('off'); }
+  else bPad.classList.add('on');
+  syncBig();
+
+  const status=document.createElement('div'); status.id='status';
+  main.appendChild(status);
+  function mk(t,fn){ const b=document.createElement('button'); b.className='tool'; b.textContent=t; b.onclick=fn; return b; }
+  function setMode(m){ mode=m; bFill.classList.toggle('on',m==='fill'); bX.classList.toggle('on',m==='x'); }
+  setMode('fill');
+  /* 방향키를 켰을 땐 아래 패드의 ■/✕ 가 주역이다. 위에도 똑같은 ■/✕ 가 둘 있으면
+     어느 것을 눌러야 하는지 헷갈리니까, 쓰는 것만 크게 남긴다. */
+  function syncBig(){
+    const on=padOn();
+    bFill.classList.toggle('big',!on); bX.classList.toggle('big',!on);
+  }
+
+  /* 되돌리기 — 한 번의 조작(드래그 한 번, D패드 한 번) 단위로 쌓는다.
+     칸 하나마다 쌓으면 한 줄 드래그한 걸 되돌리려고 20번 눌러야 한다. */
+  const past=[], future=[];
+  function snap(){ return g.map(r=>r.slice()); }
+  function push(){ past.push(snap()); if(past.length>60) past.shift(); future.length=0; syncUR(); }
+  function undo(){
+    if(!past.length){ status.textContent='되돌릴 게 없다'; return; }
+    future.push(snap()); g=past.pop(); save(); paint(); syncUR();
+    status.textContent='되돌렸다';
+  }
+  function redo(){
+    if(!future.length){ status.textContent='다시 할 게 없다'; return; }
+    past.push(snap()); g=future.pop(); save(); paint(); syncUR();
+    status.textContent='다시 했다';
+    if(check()) win();
+  }
+  function syncUR(){
+    bUndo.style.opacity=past.length?1:.4;
+    bRedo.style.opacity=future.length?1:.4;
+  }
+
+  function drawCur(){
+    if(pad.classList.contains('off')) return;
+    nodes.forEach(el=>el.classList.remove('cur'));
+    const el=nodes[cy*n+cx];
+    if(el){ el.classList.add('cur'); el.scrollIntoView({block:'nearest',inline:'nearest'}); }
+  }
+  /* 십자 하이라이트 — 20칸 격자에서 「지금 몇 번째 줄을 보고 있나」를 잃어버리는 게
+     오답의 주원인이라, 짚은 칸의 가로·세로 줄과 그 줄의 단서를 같이 띄운다. */
+  let hlx=-1, hly=-1;
+  function highlight(x,y){
+    if(x===hlx&&y===hly) return;
+    if(hlx>=0){
+      for(let i=0;i<n;i++){ nodes[hly*n+i].classList.remove('hl'); nodes[i*n+hlx].classList.remove('hl'); }
+      topCells[hlx].classList.remove('hl'); leftCells[hly].classList.remove('hl');
+    }
+    hlx=x; hly=y;
+    if(x<0||y<0) return;
+    for(let i=0;i<n;i++){ nodes[y*n+i].classList.add('hl'); nodes[i*n+x].classList.add('hl'); }
+    topCells[x].classList.add('hl'); leftCells[y].classList.add('hl');
+  }
+  function move(dx,dy){
+    cx=Math.max(0,Math.min(n-1,cx+dx));
+    cy=Math.max(0,Math.min(n-1,cy+dy));
+    drawCur();
+  }
+  function stamp(want){
+    push();
+    g[cy][cx]= g[cy][cx]===want ? 0 : want;
+    autoX(); save(); paint(); drawCur();
+    if(check()) win();
+  }
+  /* 화살표 키보드도 같은 조작으로 묶는다 — 맥에서 마우스 없이 풀 수 있게. */
+  const onKey=ev=>{
+    const K={ArrowUp:[0,-1],ArrowDown:[0,1],ArrowLeft:[-1,0],ArrowRight:[1,0]};
+    if(K[ev.key]){ ev.preventDefault(); move(K[ev.key][0],K[ev.key][1]); return; }
+    if(ev.key===' '||ev.key==='Enter'){ ev.preventDefault(); stamp(1); return; }
+    if(ev.key==='x'||ev.key==='X'){ ev.preventDefault(); stamp(2); return; }
+    if((ev.metaKey||ev.ctrlKey)&&ev.key==='z'){ ev.preventDefault(); ev.shiftKey?redo():undo(); }
+  };
+  window.addEventListener('keydown',onKey);
+
+  /* 단서가 맞아떨어진 줄의 남은 칸을 ✕ 로 메꾸기.
+     다 칠한 줄을 손으로 하나하나 ✕ 표시하는 건 판단이 아니라 노동이라 없앤다. */
+  function autoX(){
+    if(!OPT.get('autox',true)) return;
+    for(let y=0;y<n;y++) if(lineDone(g[y],rc[y]))
+      for(let x=0;x<n;x++) if(g[y][x]===0) g[y][x]=2;
+    for(let x=0;x<n;x++){
+      const col=[]; for(let y=0;y<n;y++) col.push(g[y][x]);
+      if(lineDone(col,cc[x]))
+        for(let y=0;y<n;y++) if(g[y][x]===0) g[y][x]=2;
+    }
+  }
+
+  function paint(){
+    for(let y=0;y<n;y++) for(let x=0;x<n;x++){
+      const el=nodes[y*n+x], v=g[y][x];
+      el.classList.toggle('f',v===1);
+      el.classList.toggle('x',v===2);
+    }
+    for(let y=0;y<n;y++) leftCells[y].classList.toggle('ok',lineDone(g[y],rc[y]));
+    for(let x=0;x<n;x++){
+      const col=[]; for(let y=0;y<n;y++) col.push(g[y][x]);
+      topCells[x].classList.toggle('ok',lineDone(col,cc[x]));
+    }
+  }
+  function lineDone(line,clue){
+    const a=clueOf(line.map(v=>v===1?1:0));
+    return a.length===clue.length&&a.every((v,i)=>v===clue[i]);
+  }
+  function save(){ S.set(key,g); }
+  function check(){
+    for(let y=0;y<n;y++) for(let x=0;x<n;x++)
+      if((g[y][x]===1?1:0)!==sol[y][x]) return false;
+    return true;
+  }
+  function hint(){
+    const miss=[];
+    for(let y=0;y<n;y++) for(let x=0;x<n;x++)
+      if(sol[y][x]===1&&g[y][x]!==1) miss.push([x,y]);
+    if(!miss.length){ status.textContent='칠할 칸은 다 찼다 — ✕ 표시만 남았다면 그건 안 세도 돼'; return; }
+    push();
+    const [x,y]=miss[(Math.random()*miss.length)|0];
+    g[y][x]=1; cx=x; cy=y; autoX(); save(); paint(); drawCur();
+    status.textContent='한 칸 알려줬다';
+    if(check()) win();
+  }
+
+  /* 드래그: 첫 두 칸으로 가로/세로를 정하고 그 줄만 칠한다 */
+  let drag=null;
+  function at(ev){
+    const t=document.elementFromPoint(ev.clientX,ev.clientY);
+    if(!t||t.tagName!=='I'||!cells.contains(t)) return null;
+    return [ +t.dataset.x, +t.dataset.y ];
+  }
+  function apply(x,y){
+    if(x<0||y<0||x>=n||y>=n) return;
+    if(g[y][x]===drag.to) return;
+    g[y][x]=drag.to; drag.dirty=true; paint();
+  }
+  cells.addEventListener('pointerover',ev=>{
+    const c=at(ev); if(!c){ if(!drag) highlight(-1,-1); return; }
+    highlight(c[0],c[1]);
+  });
+  cells.addEventListener('pointerleave',()=>{ if(!drag) highlight(-1,-1); });
+  cells.addEventListener('pointerdown',ev=>{
+    const c=at(ev); if(!c) return;
+    ev.preventDefault();
+    highlight(c[0],c[1]);
+    /* 포인터 잡기는 없으면 없는 대로 간다 — 여기서 예외가 나면 터치 조작 전체가 멈춘다. */
+    try{ cells.setPointerCapture(ev.pointerId); }catch(e){}
+    const [x,y]=c, cur=g[y][x];
+    const want = (ev.button===2||ev.ctrlKey) ? 2 : (mode==='fill'?1:2);
+    cx=x; cy=y;
+    /* 방향키를 켜놓았으면 「한 번 눌러 칠하기」를 없앤다 — 손가락이 엉뚱한 칸을 집어도
+       기록이 아니라 커서 이동으로 끝나서 지울 일이 없다.
+       다만 끌었을 때의 한 줄 칠하기는 빠르니까 그대로 남긴다. */
+    drag={to:cur===want?0:want,x0:x,y0:y,axis:null,dirty:false,before:snap(),hold:padOn()};
+    if(drag.hold) drawCur();
+    else apply(x,y);
+  });
+  cells.addEventListener('pointermove',ev=>{
+    if(!drag) return;
+    const c=at(ev); if(!c) return;
+    let [x,y]=c;
+    if(!drag.axis&&(x!==drag.x0||y!==drag.y0)){
+      drag.axis=(x!==drag.x0)?'h':'v';
+      if(drag.hold){ drag.hold=false; apply(drag.x0,drag.y0); }
+    }
+    if(drag.axis==='h') y=drag.y0; else if(drag.axis==='v') x=drag.x0;
+    highlight(x,y);
+    if(!drag.hold) apply(x,y);
+  });
+  function endDrag(){
+    if(!drag) return;
+    const d=drag.dirty, before=drag.before; drag=null;
+    if(d){
+      past.push(before); if(past.length>60) past.shift();
+      future.length=0; syncUR();
+      autoX(); save(); paint(); drawCur();
+      if(check()) win();
+    }
+  }
+  cells.addEventListener('pointerup',endDrag);
+  cells.addEventListener('pointercancel',endDrag);
+  cells.addEventListener('contextmenu',e=>e.preventDefault());
+
+  function win(){
+    markSolved(id);
+    const dp=dailyPick();
+    if(dp&&dp.id===id) dailyDone();
+    titleEl.textContent=p.name;
+    const ov=document.createElement('div'); ov.id='win';
+    ov.appendChild(thumb(p,12));
+    const t=document.createElement('div'); t.className='t'; t.textContent=p.name;
+    const s=document.createElement('div'); s.className='s';
+    s.textContent=p.rows.length+'×'+p.rows.length+' · 완성';
+    const row=document.createElement('div'); row.className='row';
+    const b1=document.createElement('button'); b1.className='tool'; b1.textContent='목록으로';
+    b1.onclick=()=>show('menu');
+    const list=allPuzzles(), i=list.findIndex(q=>q.id===id);
+    const next=list.slice(i+1).find(q=>!solved().includes(q.id))||list.find(q=>!solved().includes(q.id));
+    row.appendChild(b1);
+    if(next){
+      const b2=document.createElement('button'); b2.className='tool'; b2.textContent='다음 문제';
+      b2.style.borderColor='var(--accent)'; b2.style.color='var(--accent)';
+      b2.onclick=()=>show('play',next.id);
+      row.appendChild(b2);
+    }
+    ov.appendChild(t); ov.appendChild(s); ov.appendChild(row);
+    document.body.appendChild(ov);
+  }
+
+  paint();
+  if(check()) status.textContent='이미 푼 문제다';
+  syncUR();
+  drawCur();
+  S.set('pl.last',id);
+  leave=()=>{ try{ save(); }catch(e){} window.removeEventListener('keydown',onKey); };
+}
+
+/* ─────────────── 편집기 ─────────────── */
+function renderEditor(){
+  let n=10;
+  let g=Array.from({length:n},()=>new Array(n).fill(0));
+
+  const frm=document.createElement('div'); frm.className='frm';
+  const name=document.createElement('input');
+  name.type='text'; name.placeholder='이름'; name.maxLength=14;
+  const size=document.createElement('select');
+  [5,8,10,12,15].forEach(v=>{
+    const o=document.createElement('option'); o.value=v; o.textContent=v+'×'+v;
+    if(v===n) o.selected=true; size.appendChild(o);
+  });
+  const hue=document.createElement('input');
+  hue.type='range'; hue.min=0; hue.max=350; hue.step=10; hue.value=200; hue.style.width='110px';
+  frm.appendChild(name); frm.appendChild(size); frm.appendChild(hue);
+  main.appendChild(frm);
+
+  const wrap=document.createElement('div'); wrap.id='boardWrap';
+  main.appendChild(wrap);
+
+  const msg=document.createElement('div'); msg.id='edMsg';
+  const tools=document.createElement('div'); tools.id='tools';
+  const bChk=document.createElement('button'); bChk.className='tool'; bChk.textContent='검사';
+  const bSave=document.createElement('button'); bSave.className='tool'; bSave.textContent='저장';
+  bSave.style.borderColor='var(--accent)'; bSave.style.color='var(--accent)';
+  const bClr=document.createElement('button'); bClr.className='tool'; bClr.textContent='비우기';
+  [bChk,bSave,bClr].forEach(b=>tools.appendChild(b));
+  main.appendChild(tools); main.appendChild(msg);
+
+  let cells=null,nodes=null;
+  function build(){
+    n=+size.value;
+    g=Array.from({length:n},()=>new Array(n).fill(0));
+    wrap.innerHTML='';
+    const cell=Math.min(34,Math.max(16,Math.floor(Math.min(window.innerWidth-40,460)/n)));
+    cells=document.createElement('div'); cells.className='cells';
+    cells.style.touchAction='none';
+    cells.style.gridTemplateColumns=`repeat(${n},${cell}px)`;
+    cells.style.gridTemplateRows=`repeat(${n},${cell}px)`;
+    cells.style.setProperty('--pc',`hsl(${hue.value} 70% 58%)`);
+    nodes=[];
+    for(let y=0;y<n;y++) for(let x=0;x<n;x++){
+      const i=document.createElement('i'); i.dataset.x=x; i.dataset.y=y;
+      if(x%5===4&&x!==n-1) i.classList.add('ct');
+      if(y%5===4&&y!==n-1) i.classList.add('rt');
+      cells.appendChild(i); nodes.push(i);
+    }
+    wrap.appendChild(cells);
+    bind();
+    msg.textContent=''; msg.className='';
+  }
+  function paint(){
+    for(let y=0;y<n;y++) for(let x=0;x<n;x++)
+      nodes[y*n+x].classList.toggle('f',g[y][x]===1);
+  }
+  function bind(){
+    let drag=null;
+    const at=ev=>{
+      const t=document.elementFromPoint(ev.clientX,ev.clientY);
+      if(!t||t.tagName!=='I'||!cells.contains(t)) return null;
+      return [+t.dataset.x,+t.dataset.y];
+    };
+    cells.addEventListener('pointerdown',ev=>{
+      const c=at(ev); if(!c) return;
+      ev.preventDefault(); cells.setPointerCapture(ev.pointerId);
+      drag=g[c[1]][c[0]]===1?0:1;
+      g[c[1]][c[0]]=drag; paint();
+    });
+    cells.addEventListener('pointermove',ev=>{
+      if(drag===null) return;
+      const c=at(ev); if(!c) return;
+      if(g[c[1]][c[0]]!==drag){ g[c[1]][c[0]]=drag; paint(); }
+    });
+    const end=()=>{ drag=null; };
+    cells.addEventListener('pointerup',end);
+    cells.addEventListener('pointercancel',end);
+  }
+  size.onchange=build;
+  hue.oninput=()=>{ if(cells) cells.style.setProperty('--pc',`hsl(${hue.value} 70% 58%)`); };
+  bClr.onclick=()=>{ g=Array.from({length:n},()=>new Array(n).fill(0)); paint(); msg.textContent=''; msg.className=''; };
+
+  function verify(){
+    const filled=g.flat().filter(v=>v).length;
+    if(filled<n) return {ok:false,why:`칠한 칸이 ${filled}개뿐이다. 최소 ${n}개는 있어야 그림이 보인다.`};
+    if(filled===n*n) return {ok:false,why:'전부 칠하면 문제가 안 된다.'};
+    const {rows,cols,w,h}=cluesFor(g);
+    const cnt=countSolutions(rows,cols,w,h,2);
+    if(cnt===1) return {ok:true,why:'답이 하나뿐이다. 낼 수 있는 문제다.'};
+    return {ok:false,why:'단서가 같은 그림이 2개 이상 나온다. 이대로 내면 제대로 풀어도 틀렸다고 뜬다. 몇 칸 더 칠하거나 지워서 모양을 또렷하게 해봐.'};
+  }
+  bChk.onclick=()=>{
+    msg.textContent='검사 중…'; msg.className='';
+    setTimeout(()=>{ const r=verify(); msg.textContent=r.why; msg.className=r.ok?'ok':'bad'; },16);
+  };
+  bSave.onclick=()=>{
+    const r=verify();
+    if(!r.ok){ msg.textContent=r.why; msg.className='bad'; return; }
+    const nm=(name.value||'').trim()||'이름 없음';
+    const list=custom();
+    const id='my'+Date.now().toString(36);
+    list.push({id,name:nm,hue:+hue.value,rows:g.map(r=>r.map(v=>v?'#':'.').join('')),unique:true});
+    S.set('pl.custom',list);
+    msg.textContent=`"${nm}" 저장했다.`; msg.className='ok';
+    setTimeout(()=>show('menu'),600);
+  };
+
+  build();
+}
+
+route();
+</script>
+</body>
+</html>

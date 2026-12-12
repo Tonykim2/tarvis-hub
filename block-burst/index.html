@@ -1,0 +1,964 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#0d1021">
+<title>BLOCK BURST</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+  html,body{height:100%;overflow:hidden;background:#0d1021;
+    font-family:-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Noto Sans KR",system-ui,sans-serif}
+  body{touch-action:none;user-select:none;-webkit-user-select:none}
+  #game{display:block;width:100%;height:100%}
+  .btn{position:fixed;top:max(10px,env(safe-area-inset-top));right:12px;z-index:5;
+    width:38px;height:38px;border:0;border-radius:11px;background:#ffffff14;color:#fff;
+    font-size:17px;line-height:38px;text-align:center;cursor:pointer;backdrop-filter:blur(8px)}
+  .btn:active{background:#ffffff2a}
+  #panel{position:fixed;inset:0;z-index:10;display:none;align-items:center;justify-content:center;
+    background:#05060fcc;backdrop-filter:blur(6px)}
+  #panel.on{display:flex}
+  .card{width:min(340px,86vw);background:#171a30;border:1px solid #ffffff14;border-radius:18px;padding:22px}
+  .card h2{font-size:16px;color:#fff;margin-bottom:4px;letter-spacing:.02em}
+  .card p.sub{font-size:12px;color:#8e95b8;margin-bottom:18px;line-height:1.5}
+  .row{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:14px 0}
+  .row label{font-size:13px;color:#d6dAF2}
+  .row .val{font-size:12px;color:#8e95b8;min-width:34px;text-align:right}
+  input[type=range]{flex:1;accent-color:#5b8cff;height:22px}
+  .sw{position:relative;width:44px;height:25px;border-radius:13px;background:#ffffff1f;flex:none;cursor:pointer;transition:background .15s}
+  .sw.on{background:#5b8cff}
+  .sw i{position:absolute;top:3px;left:3px;width:19px;height:19px;border-radius:50%;background:#fff;transition:transform .15s}
+  .sw.on i{transform:translateX(19px)}
+  .btn.alt{right:58px}
+  #lb{position:fixed;inset:0;z-index:10;display:none;align-items:center;justify-content:center;
+    background:#05060fcc;backdrop-filter:blur(6px)}
+  #lb.on{display:flex}
+  #lb .card{max-height:82vh;display:flex;flex-direction:column}
+  #pname{flex:1;min-width:0;background:#0d1024;border:1px solid #ffffff1f;border-radius:9px;
+    color:#fff;padding:8px 10px;font-size:13px;font-family:inherit}
+  #lblist{list-style:none;margin:6px 0 0;padding:0;overflow-y:auto;-webkit-overflow-scrolling:touch}
+  #lblist li{display:flex;align-items:center;gap:10px;padding:9px 10px;border-radius:10px;font-size:13px;color:#c3c9e8}
+  #lblist li+li{margin-top:3px}
+  #lblist li.me{background:#5b8cff26;color:#fff}
+  #lblist .rk{width:26px;text-align:right;color:#767ea6;font-variant-numeric:tabular-nums}
+  #lblist li.top .rk{color:#f3c04a}
+  #lblist .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  #lblist .sc{font-weight:700;font-variant-numeric:tabular-nums}
+  #lblist .empty{color:#767ea6;justify-content:center}
+  .close{width:100%;margin-top:20px;padding:12px;border:0;border-radius:12px;
+    background:#5b8cff;color:#fff;font-size:14px;font-weight:600;cursor:pointer;font-family:inherit}
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<button class="btn" id="gear" aria-label="설정">⚙</button>
+<button class="btn alt" id="trophy" aria-label="랭킹">🏆</button>
+
+<div id="lb">
+  <div class="card">
+    <h2>랭킹</h2>
+    <p class="sub" id="lbsub">최고 점수 실시간 순위</p>
+    <div class="row">
+      <label for="pname">내 이름</label>
+      <input id="pname" maxlength="16" autocomplete="off" spellcheck="false">
+    </div>
+    <div class="row"><label>랭킹에 내 점수 공개</label><div class="sw on" id="share"><i></i></div></div>
+    <ol id="lblist"></ol>
+    <button class="close" id="lbclose">닫기</button>
+  </div>
+</div>
+
+<div id="panel">
+  <div class="card">
+    <h2>설정</h2>
+    <p class="sub">화면 흔들림과 섬광은 광과민성에 영향을 줄 수 있습니다. 0까지 끌 수 있게 만들어 뒀습니다.</p>
+    <div class="row">
+      <label for="shake">화면 흔들림</label>
+      <input type="range" id="shake" min="0" max="150" step="5">
+      <span class="val" id="shakeVal">100%</span>
+    </div>
+    <div class="row">
+      <label>섬광 효과</label>
+      <div class="sw on" id="flash"><i></i></div>
+    </div>
+    <div class="row">
+      <label>최고 점수 초기화</label>
+      <div class="sw" id="reset"><i></i></div>
+    </div>
+    <button class="close" id="close">닫기</button>
+  </div>
+</div>
+
+<script>
+'use strict';
+/* ============================================================
+   BLOCK BURST — 8x8 블록 퍼즐
+   레퍼런스 장르: Block Blast! / 블록게임 (KR Google Play 무료 인기 차트 상주)
+   연출은 personal/library/game-tech/ 의 기법 항목을 그대로 적용:
+     - hit-feedback-juice.md : trauma^2 셰이크, 펄린류 노이즈, unscaled time,
+                               히트스톱, 렌더 오프셋 전용(로직 좌표 불변), 접근성 슬라이더
+     - squash-and-stretch.md : 2D 면적 보존 (세로 k배 -> 가로 1/k배), ?debug=1 로 수치 검증
+     - delayed-health-bar.md 계열 : 점수 롤업(지연 후 추격)
+   모든 시간 단위는 '초'다. 프레임 수로 쓰지 않는다 (120Hz에서 깨지므로).
+   ============================================================ */
+
+const COLS = 8, ROWS = 8;
+const DEBUG = new URLSearchParams(location.search).has('debug');
+
+/* ---------- 조각 정의 ---------- */
+// 문자열 행렬로 쓰고 좌표 배열로 변환한다. 읽기 쉬운 쪽을 소스로 둔다.
+const SHAPE_SRC = [
+  // 1칸 ~ 직선
+  ['X', 3],
+  ['XX', 5],  ['X\nX', 5],
+  ['XXX', 5], ['X\nX\nX', 5],
+  ['XXXX', 3], ['X\nX\nX\nX', 3],
+  ['XXXXX', 1], ['X\nX\nX\nX\nX', 1],
+  // 사각
+  ['XX\nXX', 5],
+  ['XXX\nXXX', 2], ['XX\nXX\nXX', 2],
+  ['XXX\nXXX\nXXX', 1],
+  // 3칸 코너 (4방향)
+  ['XX\nX.', 4], ['XX\n.X', 4], ['X.\nXX', 4], ['.X\nXX', 4],
+  // 5칸 L (4방향)
+  ['X..\nX..\nXXX', 2], ['XXX\nX..\nX..', 2],
+  ['XXX\n..X\n..X', 2], ['..X\n..X\nXXX', 2],
+  // T
+  ['XXX\n.X.', 3], ['.X.\nXXX', 3], ['X.\nXX\nX.', 3], ['.X\nXX\n.X', 3],
+  // S / Z
+  ['XX.\n.XX', 2], ['.XX\nXX.', 2], ['X.\nXX\n.X', 2], ['.X\nXX\nX.', 2],
+];
+
+function parseShape(src){
+  const rows = src.split('\n');
+  const cells = [];
+  rows.forEach((r,y)=>{ for(let x=0;x<r.length;x++) if(r[x]==='X') cells.push([x,y]); });
+  const w = Math.max(...rows.map(r=>r.length));
+  return { cells, w, h: rows.length };
+}
+const SHAPES = SHAPE_SRC.map(([src,weight])=>({ ...parseShape(src), weight }));
+const WEIGHT_TOTAL = SHAPES.reduce((s,p)=>s+p.weight,0);
+
+function randomShape(){
+  let r = Math.random()*WEIGHT_TOTAL;
+  for(const s of SHAPES){ r -= s.weight; if(r<=0) return s; }
+  return SHAPES[0];
+}
+
+/* ---------- 색 ---------- */
+// 색은 조각마다 다르게 주되 채도/명도를 묶어서 같은 '재질'로 보이게 한다.
+const HUES = [205, 255, 320, 15, 40, 90, 160, 185];
+const pieceColor = h => `hsl(${h} 72% 58%)`;
+const pieceColorDark = h => `hsl(${h} 62% 42%)`;
+const pieceColorLight = h => `hsl(${h} 85% 72%)`;
+
+/* ---------- 상태 ---------- */
+let grid, tray, score, displayScore, scoreDelay, best, combo, gameOver;
+let clearing;        // 사라지는 중인 칸들
+let particles;
+let freeze;          // 히트스톱 남은 시간(초). 로직만 멈추고 셰이크는 계속 돈다.
+let trauma;          // [0,1]
+let flashT;          // 라인 클리어 전체 섬광
+let comboPop;        // 콤보 텍스트 펀치
+let placedPulse;     // 방금 놓인 칸 강조
+let unscaledTime = 0;// 프리즈 중에도 전진하는 시계 (셰이크 노이즈 입력)
+let gameTime = 0;
+
+const settings = {
+  shake: +(localStorage.getItem('bb.shake') ?? 100) / 100,
+  flash: (localStorage.getItem('bb.flash') ?? '1') === '1',
+};
+best = +(localStorage.getItem('bb.best') || 0);
+
+function newGame(){
+  grid = new Array(ROWS*COLS).fill(null);
+  tray = [];
+  score = 0; displayScore = 0; scoreDelay = 0;
+  combo = 0; gameOver = false;
+  clearing = []; particles = [];
+  freeze = 0; trauma = 0; flashT = 0; comboPop = 0; placedPulse = [];
+  refillTray(true);
+}
+
+/* ---------- 보드 로직 ---------- */
+const at = (x,y) => grid[y*COLS+x];
+const setAt = (x,y,v) => { grid[y*COLS+x] = v; };
+
+function canPlace(shape, ox, oy){
+  for(const [dx,dy] of shape.cells){
+    const x = ox+dx, y = oy+dy;
+    if(x<0||x>=COLS||y<0||y>=ROWS) return false;
+    if(at(x,y)) return false;
+  }
+  return true;
+}
+
+function shapeFitsAnywhere(shape){
+  for(let y=0;y<=ROWS-shape.h;y++)
+    for(let x=0;x<=COLS-shape.w;x++)
+      if(canPlace(shape,x,y)) return true;
+  return false;
+}
+
+function anyMoveLeft(){
+  return tray.some(p => p && shapeFitsAnywhere(p.shape));
+}
+
+function refillTray(initial){
+  // 전부 안 맞는 트레이가 뽑히면 게임이 즉사한다. 최대 60번까지 다시 뽑아
+  // 최소 한 조각은 놓을 수 있는 트레이를 보장한다. (그 이상은 운에 맡김)
+  for(let attempt=0; attempt<60; attempt++){
+    const cand = [0,1,2].map(i=>({
+      shape: randomShape(),
+      hue: HUES[(Math.random()*HUES.length)|0],
+      born: gameTime - i*0.06,   // 등장 스태거
+    }));
+    if(cand.some(p=>shapeFitsAnywhere(p.shape)) || attempt===59){
+      tray = cand;
+      return;
+    }
+  }
+}
+
+function place(shape, hue, ox, oy){
+  const placedCells = [];
+  for(const [dx,dy] of shape.cells){
+    setAt(ox+dx, oy+dy, { hue });
+    placedCells.push([ox+dx, oy+dy]);
+  }
+  score += shape.cells.length;
+  scoreDelay = 0.08;
+
+  // --- 라인 판정: 가로/세로 동시에 모아서 한 번에 처리 ---
+  const fullRows = [], fullCols = [];
+  for(let y=0;y<ROWS;y++){ let f=true; for(let x=0;x<COLS;x++) if(!at(x,y)){f=false;break;} if(f) fullRows.push(y); }
+  for(let x=0;x<COLS;x++){ let f=true; for(let y=0;y<ROWS;y++) if(!at(x,y)){f=false;break;} if(f) fullCols.push(x); }
+  const lines = fullRows.length + fullCols.length;
+
+  if(lines>0){
+    combo++;
+    const mark = new Set();
+    fullRows.forEach(y=>{ for(let x=0;x<COLS;x++) mark.add(y*COLS+x); });
+    fullCols.forEach(x=>{ for(let y=0;y<ROWS;y++) mark.add(y*COLS+x); });
+
+    let i=0;
+    for(const idx of mark){
+      const x = idx%COLS, y = (idx/COLS)|0;
+      const cell = grid[idx];
+      clearing.push({
+        x, y, hue: cell ? cell.hue : 200,
+        t: 0,
+        // 중심에서 멀수록 늦게 터진다. 한 줄이 쓸려나가는 방향감이 생긴다.
+        delay: 0.012 * (Math.abs(x-3.5) + Math.abs(y-3.5)) + 0.004*(i%8),
+      });
+      grid[idx] = null;
+      i++;
+    }
+
+    const gained = mark.size * 10 * lines * combo;
+    score += gained;
+    scoreDelay = 0.12;
+
+    // ---- hit-feedback-juice.md 적용 ----
+    // ⑤ 히트스톱: 초 단위. 라인 수가 많으면 조금 더 길게 (단 상한 둠)
+    freeze = Math.min(0.04 + 0.015*(lines-1), 0.09);
+    // 셰이크: trauma 누적 후 감쇠. 세기는 trauma^2 (선형이면 약/강이 구분 안 됨)
+    trauma = Math.min(1, trauma + 0.30 + 0.16*(lines-1) + 0.05*Math.min(combo,5));
+    if(settings.flash) flashT = 0.09 + 0.03*(lines-1);
+    comboPop = 1;
+
+    // ③ 파티클: 터진 칸에서 바깥으로
+    for(const idx of mark){
+      const x = idx%COLS, y=(idx/COLS)|0;
+      const n = 3 + ((Math.random()*3)|0);
+      for(let k=0;k<n;k++){
+        const a = Math.random()*Math.PI*2;
+        const sp = 90 + Math.random()*260;
+        particles.push({
+          gx: x+0.5, gy: y+0.5,
+          vx: Math.cos(a)*sp, vy: Math.sin(a)*sp - 60,
+          life: 0.35 + Math.random()*0.45, age: 0,
+          size: 2 + Math.random()*4,
+          hue: HUES[(Math.random()*HUES.length)|0],
+        });
+      }
+    }
+  } else {
+    combo = 0;
+    trauma = Math.min(1, trauma + 0.05);  // 그냥 놓을 때도 아주 약한 '툭'
+    freeze = 0.012;
+  }
+
+  placedPulse = placedCells.map(([x,y])=>({x,y,t:0}));
+  return lines;
+}
+
+/* ---------- 셰이크용 노이즈 ----------
+   난수로 프레임마다 흔들면 프리즈/슬로모션에서 셰이크가 같이 죽는다.
+   시간을 입력으로 받는 보간 노이즈를 unscaled time으로 샘플링하면
+   히트스톱 중에도 화면이 살아 있다. (hit-feedback-juice.md)              */
+const noiseSeed = new Float32Array(512);
+for(let i=0;i<512;i++) noiseSeed[i] = Math.random()*2-1;
+const smooth = t => t*t*(3-2*t);
+function noise1(t, channel){
+  const s = t + channel*131.7;
+  const i = Math.floor(s), f = s - i;
+  const a = noiseSeed[((i % 512)+512)%512];
+  const b = noiseSeed[(((i+1) % 512)+512)%512];
+  return a + (b-a)*smooth(f);
+}
+
+/* ---------- 레이아웃 ---------- */
+const cv = document.getElementById('game');
+const ctx = cv.getContext('2d');
+let W=0, H=0, DPR=1;
+let L = {};  // layout
+
+function layout(){
+  DPR = Math.min(window.devicePixelRatio||1, 3);
+  W = cv.clientWidth; H = cv.clientHeight;
+  cv.width = Math.round(W*DPR); cv.height = Math.round(H*DPR);
+  ctx.setTransform(DPR,0,0,DPR,0,0);
+
+  const padTop = 74;
+  const trayH = Math.min(150, H*0.21);
+  const avail = H - padTop - trayH - 24;
+  const boardSize = Math.min(W - 28, avail, 520);
+  const cell = Math.floor(boardSize / COLS);
+  const bw = cell*COLS;
+  L = {
+    cell,
+    bx: Math.round((W - bw)/2),
+    by: Math.round(padTop + Math.max(0,(avail - bw)/2)),
+    bw,
+    trayY: H - trayH - 6,
+    trayH,
+  };
+}
+window.addEventListener('resize', layout);
+
+/* ---------- 입력 ---------- */
+let drag = null;   // {slot, shape, hue, px, py, grabDX, grabDY}
+
+function traySlotRect(i){
+  const slotW = W/3;
+  return { x: i*slotW, y: L.trayY, w: slotW, h: L.trayH };
+}
+// 트레이 안에서 조각을 그릴 때 쓰는 셀 크기
+function traySlotCell(shape){
+  const r = traySlotRect(0);
+  const maxW = r.w*0.62, maxH = r.h*0.62;
+  return Math.min(maxW/shape.w, maxH/shape.h, L.cell*0.62);
+}
+
+function pointerPos(e){
+  const r = cv.getBoundingClientRect();
+  return { x: e.clientX - r.left, y: e.clientY - r.top };
+}
+
+cv.addEventListener('pointerdown', e=>{
+  if(gameOver){
+    // 게임오버 화면 어디든 탭하면 재시작
+    newGame();
+    return;
+  }
+  const p = pointerPos(e);
+  if(p.y < L.trayY - 10) return;
+  const slot = Math.min(2, Math.max(0, Math.floor(p.x / (W/3))));
+  const piece = tray[slot];
+  if(!piece) return;
+  cv.setPointerCapture(e.pointerId);
+  drag = {
+    slot, shape: piece.shape, hue: piece.hue,
+    px: p.x, py: p.y,
+    scale: 0,              // 집어올릴 때 커지는 연출
+  };
+});
+
+cv.addEventListener('pointermove', e=>{
+  if(!drag) return;
+  const p = pointerPos(e);
+  drag.px = p.x; drag.py = p.y;
+});
+
+function dragTargetCell(){
+  if(!drag) return null;
+  const s = drag.shape;
+  // 손가락이 조각을 가리지 않게 위로 띄우고, 조각 중심을 손가락에 맞춘다.
+  const cx = drag.px - (s.w*L.cell)/2;
+  const cy = drag.py - (s.h*L.cell)/2 - L.cell*1.15;
+  const ox = Math.round((cx - L.bx)/L.cell);
+  const oy = Math.round((cy - L.by)/L.cell);
+  return { ox, oy, valid: canPlace(s, ox, oy) };
+}
+
+function endDrag(){
+  if(!drag) return;
+  const t = dragTargetCell();
+  if(t && t.valid){
+    place(drag.shape, drag.hue, t.ox, t.oy);
+    tray[drag.slot] = null;
+    if(tray.every(p=>!p)) refillTray(false);
+    // 게임오버 판정은 사라지는 연출이 끝난 뒤에 보여주되, 상태는 바로 확정
+    if(!anyMoveLeft()){
+      gameOver = true;
+      if(window.onGameOver) window.onGameOver(best);
+    }
+  }
+  drag = null;
+}
+cv.addEventListener('pointerup', endDrag);
+cv.addEventListener('pointercancel', ()=>{ drag = null; });
+
+/* ---------- 업데이트 ---------- */
+let last = performance.now();
+function frame(now){
+  let dt = (now - last)/1000;
+  last = now;
+  if(dt > 0.05) dt = 0.05;          // 탭 전환 복귀 시 점프 방지
+  if(!(dt > 0)) dt = 0;             // 시계가 역주하거나 NaN이어도 trauma가 역증하지 않게
+  unscaledTime += dt;               // 프리즈와 무관하게 전진
+
+  // 셰이크 감쇠는 unscaled 로 돈다 (프리즈 중에도 자연스럽게 줄어듦)
+  trauma = Math.max(0, trauma - 1.5*dt);
+
+  // 히트스톱은 '프레임 수'가 아니라 초 단위다. 남은 프리즈보다 긴 프레임이 들어오면
+  // 프리즈만큼만 먹고 나머지는 게임 시간으로 흘려보낸다. 프레임 단위로 삼키면
+  // 저프레임에서 히트스톱이 한 프레임씩 길어져 fps마다 타격감이 달라진다.
+  let gdt = dt;
+  if(freeze > 0){
+    const eat = Math.min(freeze, dt);
+    freeze -= eat;
+    gdt = dt - eat;
+  }
+  gameTime += gdt;
+
+  // 사라지는 칸
+  for(let i=clearing.length-1;i>=0;i--){
+    const c = clearing[i];
+    c.t += gdt;
+    if(c.t > c.delay + 0.42) clearing.splice(i,1);
+  }
+  // 파티클
+  for(let i=particles.length-1;i>=0;i--){
+    const p = particles[i];
+    p.age += gdt;
+    if(p.age >= p.life){ particles.splice(i,1); continue; }
+    p.vy += 900*gdt;
+    p.gx += p.vx*gdt / L.cell;
+    p.gy += p.vy*gdt / L.cell;
+  }
+  // 놓인 칸 펄스
+  for(let i=placedPulse.length-1;i>=0;i--){
+    placedPulse[i].t += gdt;
+    if(placedPulse[i].t > 0.3) placedPulse.splice(i,1);
+  }
+  if(flashT>0) flashT -= dt;
+  if(comboPop>0) comboPop = Math.max(0, comboPop - gdt*3.2);
+  if(drag) drag.scale = Math.min(1, drag.scale + dt*9);
+
+  // 점수 롤업: 지연 후 추격 (delayed-health-bar 계열)
+  if(scoreDelay>0) scoreDelay -= dt;
+  else if(displayScore < score){
+    const diff = score - displayScore;
+    displayScore = Math.min(score, displayScore + Math.max(diff*9, 40)*dt);
+  }
+
+  if(score > best){
+    best = Math.floor(score); localStorage.setItem('bb.best', best);
+    if(window.onBestChanged) window.onBestChanged(best);   // 랭킹 서버가 있으면 올린다
+  }
+
+  draw();
+  requestAnimationFrame(frame);
+}
+
+/* ---------- 그리기 ---------- */
+function roundRect(x,y,w,h,r){
+  // 연출로 폭/높이가 0 아래까지 내려갈 수 있다 (클리어 소멸 단계의 shrink).
+  // 음수 반지름을 arcTo 에 넘기면 IndexSizeError 로 던지고, 그 프레임의 남은
+  // draw 가 통째로 죽는다. 눈에는 '간헐적 깜빡임'으로만 보여서 놓치기 쉽다.
+  if(!(w > 0) || !(h > 0)){ ctx.beginPath(); return; }
+  const rr = Math.max(0, Math.min(r, w/2, h/2));
+  ctx.beginPath();
+  ctx.moveTo(x+rr,y);
+  ctx.arcTo(x+w,y,x+w,y+h,rr);
+  ctx.arcTo(x+w,y+h,x,y+h,rr);
+  ctx.arcTo(x,y+h,x,y,rr);
+  ctx.arcTo(x,y,x+w,y,rr);
+  ctx.closePath();
+}
+
+// 블록 한 칸. sx/sy 는 면적 보존 스케일 (squash-and-stretch.md)
+// 면적 검증은 호출자가 넘긴 sx*sy 가 아니라 '실제로 그린 w*h' 로 잰다.
+// (1/k)*k 를 로그로 찍으면 구조상 항상 1이 나와서 검증이 아무것도 못 잡는다.
+let areaProbe = null;
+function drawBlock(cx, cy, size, hue, sx=1, sy=1, alpha=1, glow=0){
+  const w = size*sx, h = size*sy;
+  if(areaProbe) areaProbe.push((w*h)/(size*size));
+  const x = cx - w/2, y = cy - h/2;
+  // pad 는 '원래 크기' 기준이라, 줄어든 블록에서는 pad*2 가 w 를 넘어서 음수 폭이 된다.
+  const pad = Math.min(Math.max(1, size*0.055), w/2.2, h/2.2);
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  if(glow>0){
+    ctx.shadowColor = pieceColorLight(hue);
+    ctx.shadowBlur = size*0.55*glow;
+  }
+  const g = ctx.createLinearGradient(x,y,x,y+h);
+  g.addColorStop(0, pieceColorLight(hue));
+  g.addColorStop(0.42, pieceColor(hue));
+  g.addColorStop(1, pieceColorDark(hue));
+  ctx.fillStyle = g;
+  roundRect(x+pad, y+pad, w-pad*2, h-pad*2, size*0.22);
+  ctx.fill();
+  ctx.shadowBlur = 0;
+  // 상단 하이라이트 — 플라스틱 질감
+  ctx.fillStyle = 'rgba(255,255,255,.28)';
+  roundRect(x+pad*2.1, y+pad*2.1, w-pad*4.2, (h-pad*2)*0.3, size*0.16);
+  ctx.fill();
+  ctx.restore();
+}
+
+let areaLog = [];
+function draw(){
+  // ---- 셰이크: 렌더 오프셋으로만. 로직 좌표(L.bx 등)는 절대 안 건드린다. ----
+  const amp = trauma*trauma * settings.shake;      // trauma^2
+  const sx = noise1(unscaledTime*19, 0) * amp * L.cell * 0.30;
+  const sy = noise1(unscaledTime*19, 1) * amp * L.cell * 0.30;
+  const rot = noise1(unscaledTime*15, 2) * amp * 0.018;
+
+  ctx.setTransform(DPR,0,0,DPR,0,0);
+  ctx.clearRect(0,0,W,H);
+  // 배경
+  const bg = ctx.createLinearGradient(0,0,0,H);
+  bg.addColorStop(0,'#141833'); bg.addColorStop(1,'#0b0d1c');
+  ctx.fillStyle = bg; ctx.fillRect(0,0,W,H);
+
+  ctx.save();
+  ctx.translate(W/2+sx, H/2+sy); ctx.rotate(rot); ctx.translate(-W/2,-H/2);
+
+  drawHeader();
+  drawBoard();
+  drawTray();
+  if(drag) drawDragPiece();
+
+  ctx.restore();
+
+  // 섬광 — 셰이크 바깥. 화면 전체를 덮는다.
+  if(flashT>0 && settings.flash){
+    ctx.fillStyle = `rgba(255,255,255,${Math.min(0.22, flashT*1.8)})`;
+    ctx.fillRect(0,0,W,H);
+  }
+  if(gameOver) drawGameOver();
+  if(DEBUG) drawDebug();
+}
+
+function drawHeader(){
+  const top = 18;
+  ctx.textAlign='left'; ctx.textBaseline='top';
+  ctx.fillStyle='#6d76a0'; ctx.font='600 11px -apple-system,system-ui,sans-serif';
+  ctx.fillText('BLOCK BURST', L.bx+2, top);
+
+  ctx.fillStyle='#fff';
+  const pop = 1 + comboPop*0.10;
+  ctx.save();
+  ctx.translate(L.bx+2, top+18);
+  ctx.scale(pop,pop);
+  ctx.font='800 34px -apple-system,system-ui,sans-serif';
+  ctx.fillText(Math.floor(displayScore).toLocaleString(), 0, 0);
+  ctx.restore();
+
+  // 오른쪽 위를 버튼 두 개(⚙ right:12, 🏆 right:58)가 점유한다. 보드 끝에 맞추면
+  // BEST 가 버튼에 가린다 — 버튼들 왼쪽으로 물러선 x 를 쓴다.
+  const bestRight = Math.min(L.bx+L.bw-2, W-104);
+  ctx.textAlign='right';
+  ctx.fillStyle='#6d76a0'; ctx.font='600 11px -apple-system,system-ui,sans-serif';
+  ctx.fillText('BEST', bestRight, top);
+  ctx.fillStyle='#aab2d8'; ctx.font='700 17px -apple-system,system-ui,sans-serif';
+  ctx.fillText(Math.floor(best).toLocaleString(), bestRight, top+22);
+
+  if(combo>1 && comboPop>0){
+    ctx.textAlign='center';
+    ctx.save();
+    ctx.translate(W/2, top+26);
+    const s = 1 + comboPop*0.5;
+    ctx.scale(s,s);
+    ctx.globalAlpha = Math.min(1, comboPop*1.6);
+    ctx.fillStyle = `hsl(${40+combo*12} 90% 62%)`;
+    ctx.font='800 19px -apple-system,system-ui,sans-serif';
+    ctx.fillText(`${combo} COMBO`, 0, 0);
+    ctx.restore();
+    ctx.globalAlpha = 1;
+  }
+}
+
+function drawBoard(){
+  const {bx,by,bw,cell} = L;
+  // 판 배경
+  ctx.fillStyle = 'rgba(255,255,255,.035)';
+  roundRect(bx-6, by-6, bw+12, bw+12, 16); ctx.fill();
+  for(let y=0;y<ROWS;y++) for(let x=0;x<COLS;x++){
+    ctx.fillStyle = 'rgba(255,255,255,.045)';
+    const p = cell*0.055;
+    roundRect(bx+x*cell+p, by+y*cell+p, cell-p*2, cell-p*2, cell*0.2);
+    ctx.fill();
+  }
+
+  // 드래그 미리보기 (고정된 칸들을 그리기 전에)
+  if(drag){
+    const t = dragTargetCell();
+    if(t){
+      for(const [dx,dy] of drag.shape.cells){
+        const x=t.ox+dx, y=t.oy+dy;
+        if(x<0||x>=COLS||y<0||y>=ROWS) continue;
+        if(t.valid){
+          ctx.fillStyle = 'rgba(255,255,255,.17)';
+          const p = cell*0.055;
+          roundRect(bx+x*cell+p, by+y*cell+p, cell-p*2, cell-p*2, cell*0.2);
+          ctx.fill();
+        } else if(!at(x,y)){
+          ctx.strokeStyle = 'rgba(255,90,90,.5)'; ctx.lineWidth = 2;
+          const p = cell*0.12;
+          roundRect(bx+x*cell+p, by+y*cell+p, cell-p*2, cell-p*2, cell*0.18);
+          ctx.stroke();
+        }
+      }
+      // 완성될 라인 하이라이트 — 플레이어가 수를 읽게 해주는 가장 중요한 피드백
+      if(t.valid){
+        const probe = new Set();
+        for(const [dx,dy] of drag.shape.cells) probe.add((t.oy+dy)*COLS + (t.ox+dx));
+        const filled = (x,y)=> !!at(x,y) || probe.has(y*COLS+x);
+        ctx.fillStyle = 'rgba(255,255,255,.1)';
+        for(let y=0;y<ROWS;y++){ let f=true; for(let x=0;x<COLS;x++) if(!filled(x,y)){f=false;break;}
+          if(f){ roundRect(bx, by+y*cell, bw, cell, cell*0.2); ctx.fill(); } }
+        for(let x=0;x<COLS;x++){ let f=true; for(let y=0;y<ROWS;y++) if(!filled(x,y)){f=false;break;}
+          if(f){ roundRect(bx+x*cell, by, cell, bw, cell*0.2); ctx.fill(); } }
+      }
+    }
+  }
+
+  // 고정된 블록
+  areaLog = [];
+  for(let y=0;y<ROWS;y++) for(let x=0;x<COLS;x++){
+    const c = at(x,y); if(!c) continue;
+    const pp = placedPulse.find(p=>p.x===x&&p.y===y);
+    if(pp){
+      // 놓인 직후 스케일 펀치. 면적 보존이므로 세로 k -> 가로 1/k.
+      const k = 1 + 0.26*Math.exp(-pp.t*14)*Math.cos(pp.t*34);
+      areaProbe = areaLog;
+      drawBlock(bx+x*cell+cell/2, by+y*cell+cell/2, cell, c.hue, 1/k, k, 1, 0.3*Math.exp(-pp.t*8));
+      areaProbe = null;
+      continue;
+    }
+    drawBlock(bx+x*cell+cell/2, by+y*cell+cell/2, cell, c.hue);
+  }
+
+  // 사라지는 블록: 먼저 늘어났다가 터진다. 늘어나는 동안 면적 보존.
+  for(const c of clearing){
+    const t = c.t - c.delay;
+    if(t < 0){ drawBlock(bx+c.x*cell+cell/2, by+c.y*cell+cell/2, cell, c.hue, 1,1,1,0.8); continue; }
+    if(t > 0.42) continue;
+    const u = t/0.42;
+    // 0 -> 0.35: 세로로 늘어남(k up), 가로 1/k  | 0.35 -> 1: 전체 축소 + 페이드
+    const k = 1 + 0.55*Math.min(1, u/0.35);
+    const shrink = u<0.35 ? 1 : 1 - (u-0.35)/0.65;
+    const ssy = k*shrink, ssx = (1/k)*shrink;
+    // 늘어나는 구간(u<0.35)만 보존 대상이다. 그 뒤는 의도적으로 사라지는 구간이라 면적이 줄어든다.
+    if(u<0.35) areaProbe = areaLog;
+    drawBlock(bx+c.x*cell+cell/2, by+c.y*cell+cell/2, cell, c.hue, ssx, ssy, Math.max(0,1-u*0.9), 1.1);
+    areaProbe = null;
+  }
+
+  // 파티클
+  for(const p of particles){
+    const u = p.age/p.life;
+    ctx.globalAlpha = 1-u;
+    ctx.fillStyle = pieceColorLight(p.hue);
+    const s = p.size*(1-u*0.5);
+    ctx.beginPath();
+    ctx.arc(bx+p.gx*cell, by+p.gy*cell, s, 0, Math.PI*2);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+}
+
+function drawTray(){
+  for(let i=0;i<3;i++){
+    const piece = tray[i];
+    if(!piece) continue;
+    if(drag && drag.slot===i) continue;
+    const r = traySlotRect(i);
+    const c = traySlotCell(piece.shape);
+    const w = piece.shape.w*c, h = piece.shape.h*c;
+    const ox = r.x + (r.w-w)/2, oy = r.y + (r.h-h)/2;
+    // 등장 연출: 아래에서 올라오며 오버슈트 1회
+    const age = gameTime - piece.born;
+    let lift = 0, sc = 1;
+    if(age < 0.45){
+      const u = Math.max(0, age)/0.45;
+      lift = (1-u)*(1-u)*46;
+      sc = 1 + 0.12*Math.sin(u*Math.PI)*(1-u);
+    }
+    ctx.save();
+    ctx.translate(ox+w/2, oy+h/2+lift);
+    ctx.scale(sc,sc);
+    ctx.translate(-w/2,-h/2);
+    for(const [dx,dy] of piece.shape.cells)
+      drawBlock(dx*c+c/2, dy*c+c/2, c, piece.hue);
+    ctx.restore();
+  }
+}
+
+function drawDragPiece(){
+  const s = drag.shape, cell = L.cell;
+  const sc = 0.62 + 0.38*drag.scale;   // 트레이 크기 -> 보드 크기로 커짐
+  const w = s.w*cell, h = s.h*cell;
+  const cx = drag.px, cy = drag.py - cell*1.15;
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.scale(sc,sc);
+  ctx.translate(-w/2,-h/2);
+  for(const [dx,dy] of s.cells)
+    drawBlock(dx*cell+cell/2, dy*cell+cell/2, cell, drag.hue, 1,1, 0.95, 0.35);
+  ctx.restore();
+}
+
+function drawGameOver(){
+  ctx.fillStyle = 'rgba(8,9,20,.82)';
+  ctx.fillRect(0,0,W,H);
+  ctx.textAlign='center'; ctx.textBaseline='middle';
+  ctx.fillStyle='#fff'; ctx.font='800 26px -apple-system,system-ui,sans-serif';
+  ctx.fillText('더 놓을 자리가 없습니다', W/2, H/2-58);
+  ctx.fillStyle='#5b8cff'; ctx.font='800 52px -apple-system,system-ui,sans-serif';
+  ctx.fillText(Math.floor(score).toLocaleString(), W/2, H/2+2);
+  ctx.fillStyle='#8e95b8'; ctx.font='600 13px -apple-system,system-ui,sans-serif';
+  ctx.fillText(`최고 ${Math.floor(best).toLocaleString()}`, W/2, H/2+44);
+  ctx.fillStyle='#d6daf2'; ctx.font='600 14px -apple-system,system-ui,sans-serif';
+  ctx.fillText('화면을 탭하면 다시 시작', W/2, H/2+92);
+}
+
+function drawDebug(){
+  // squash-and-stretch.md 의 검증 항목 9: 면적 보존을 눈이 아니라 숫자로 확인
+  ctx.textAlign='left'; ctx.textBaseline='top';
+  ctx.fillStyle='rgba(0,0,0,.6)'; ctx.fillRect(6,H-74,206,68);
+  ctx.fillStyle='#8ef';
+  ctx.font='500 10px ui-monospace,Menlo,monospace';
+  const worst = areaLog.length ? areaLog.reduce((a,b)=>Math.abs(b-1)>Math.abs(a-1)?b:a) : 1;
+  ctx.fillText(`trauma ${trauma.toFixed(3)}  amp ${(trauma*trauma).toFixed(3)}`, 12, H-68);
+  ctx.fillText(`freeze ${Math.max(0,freeze).toFixed(3)}s  dpr ${DPR}`, 12, H-56);
+  ctx.fillText(`area sx*sy worst ${worst.toFixed(4)}  (±5% = ok)`, 12, H-44);
+  ctx.fillStyle = Math.abs(worst-1)<=0.05 ? '#7fe08a' : '#ff7b7b';
+  ctx.fillText(Math.abs(worst-1)<=0.05 ? 'AREA PRESERVED' : 'AREA VIOLATION', 12, H-30);
+  ctx.fillStyle='#667';
+  ctx.fillText(`cells ${grid.filter(Boolean).length}  parts ${particles.length}`, 12, H-18);
+}
+
+/* ---------- 설정 UI ---------- */
+const panel=document.getElementById('panel');
+const shakeEl=document.getElementById('shake'), shakeVal=document.getElementById('shakeVal');
+const flashEl=document.getElementById('flash'), resetEl=document.getElementById('reset');
+document.getElementById('gear').onclick = ()=> panel.classList.add('on');
+document.getElementById('close').onclick = ()=> panel.classList.remove('on');
+shakeEl.value = Math.round(settings.shake*100);
+shakeVal.textContent = shakeEl.value+'%';
+flashEl.classList.toggle('on', settings.flash);
+shakeEl.oninput = ()=>{
+  settings.shake = +shakeEl.value/100;
+  shakeVal.textContent = shakeEl.value+'%';
+  localStorage.setItem('bb.shake', shakeEl.value);
+};
+flashEl.onclick = ()=>{
+  settings.flash = !settings.flash;
+  flashEl.classList.toggle('on', settings.flash);
+  localStorage.setItem('bb.flash', settings.flash?'1':'0');
+};
+resetEl.onclick = ()=>{
+  best = 0; localStorage.setItem('bb.best', 0);
+  resetEl.classList.add('on');
+  setTimeout(()=>resetEl.classList.remove('on'), 500);
+};
+
+/* ---------- 시작 ---------- */
+layout();
+newGame();
+requestAnimationFrame(frame);
+</script>
+
+<script>
+/* ---------- 랭킹 (server.cjs 가 있을 때만 켜진다) ----------
+   랭킹 서버가 없는 배포(file://, GitHub Pages)에서는 trophy 버튼을 숨기고
+   조용히 비활성화된다. 게임 본체는 이 스크립트가 통째로 죽어도 돌아간다. */
+(function(){
+  const trophy = document.getElementById('trophy');
+  const lbEl   = document.getElementById('lb');
+  const listEl = document.getElementById('lblist');
+  const subEl  = document.getElementById('lbsub');
+  const nameEl = document.getElementById('pname');
+  const shareEl= document.getElementById('share');
+  const closeEl= document.getElementById('lbclose');
+  if(!trophy || !lbEl) return;
+
+  const off = ()=>{ trophy.style.display='none'; };
+  if(!/^https?:$/.test(location.protocol) || typeof fetch !== 'function'){ off(); return; }
+
+  /* --- 신원: 기기마다 한 번 만들고 계속 쓴다 (서버 cleanId 규칙: [A-Za-z0-9_-]{6,40}) --- */
+  let pid = localStorage.getItem('bb.pid');
+  if(!pid || !/^[A-Za-z0-9_-]{6,40}$/.test(pid)){
+    pid = 'p' + Math.random().toString(36).slice(2,10) + Date.now().toString(36);
+    localStorage.setItem('bb.pid', pid);
+  }
+  let pname = localStorage.getItem('bb.name');
+  if(!pname){
+    pname = '플레이어 ' + (1000 + Math.floor(Math.random()*9000));
+    localStorage.setItem('bb.name', pname);
+  }
+  nameEl.value = pname;
+
+  // 비공개는 기본값이 '공개'다. 끄면 서버에서 내 줄을 지우고 더 안 올린다.
+  let shared = localStorage.getItem('bb.share') !== '0';
+  shareEl.classList.toggle('on', shared);
+
+  let board = [], live = false, pending = 0, lastSent = 0, sending = false, timer = null;
+
+  function myRank(){
+    const i = board.findIndex(e => e.id === pid);
+    return i < 0 ? 0 : i + 1;
+  }
+
+  function render(){
+    listEl.textContent = '';
+    if(!board.length){
+      const li = document.createElement('li');
+      li.className = 'empty';
+      li.textContent = '아직 기록이 없어요';
+      listEl.appendChild(li);
+    }
+    board.forEach((e, i) => {
+      const li = document.createElement('li');
+      if(e.id === pid) li.className = 'me';
+      if(i < 3) li.className += ' top';
+      const rk = document.createElement('span'); rk.className='rk';
+      rk.textContent = (i<3 ? ['🥇','🥈','🥉'][i] : String(i+1));
+      const nm = document.createElement('span'); nm.className='nm';
+      nm.textContent = e.name;                    // textContent 라서 이름에 태그를 넣어도 글자로만 보인다
+      const sc = document.createElement('span'); sc.className='sc';
+      sc.textContent = Number(e.score).toLocaleString();
+      li.appendChild(rk); li.appendChild(nm); li.appendChild(sc);
+      listEl.appendChild(li);
+    });
+    const r = myRank();
+    if(!live) subEl.textContent = '서버에 연결 중…';
+    else if(!shared) subEl.textContent = `비공개 · 내 점수는 안 올라가 (${board.length}명 참가 중)`;
+    else subEl.textContent = r ? `내 순위 ${r}위 / ${board.length}명 · 실시간`
+                               : `${board.length}명 참가 중 · 실시간`;
+  }
+
+  async function send(){
+    if(sending) return;
+    const now = Date.now();
+    const wait = 1600 - (now - lastSent);        // 서버 쿨다운 1.5s 보다 넉넉히
+    if(wait > 0){ schedule(wait); return; }
+    const sc = pending; pending = 0; sending = true; lastSent = now;
+    try{
+      const res = await fetch('/api/score', {
+        method:'POST', headers:{'content-type':'application/json'},
+        body: JSON.stringify({ id: pid, name: pname, score: sc })
+      });
+      const j = await res.json();
+      if(j && j.board){ board = j.board; live = true; render(); }
+      if(res.status === 429){ pending = Math.max(pending, sc); schedule(1700); }
+    }catch(err){
+      pending = Math.max(pending, sc);           // 끊겼으면 다음 기회에 다시
+      schedule(5000);
+    }finally{ sending = false; }
+  }
+  function schedule(ms){
+    if(timer) return;
+    timer = setTimeout(()=>{ timer = null; if(pending > 0) send(); }, ms);
+  }
+  function leave(){
+    pending = 0;
+    fetch('/api/leave', {
+      method:'POST', headers:{'content-type':'application/json'},
+      body: JSON.stringify({ id: pid })
+    }).then(r=>r.json()).then(j=>{
+      if(j && j.board){ board = j.board; live = true; render(); }
+    }).catch(()=>{});
+  }
+
+  function push(sc){
+    if(!shared) return;                        // 비공개면 아무것도 안 올린다
+    if(!(sc > 0)) return;
+    pending = Math.max(pending, Math.floor(sc));
+    send();
+  }
+
+  /* 게임 쪽에서 부르는 훅 */
+  window.onBestChanged = push;
+  window.onGameOver    = push;
+
+  /* --- 실시간 수신: SSE, 막히면 폴링으로 내려앉는다 --- */
+  function poll(){
+    fetch('/api/board').then(r=>r.json()).then(j=>{
+      if(j && j.board){ board = j.board; live = true; render(); }
+    }).catch(()=>{ live = false; render(); });
+  }
+  function connect(){
+    if(typeof EventSource !== 'function'){ poll(); setInterval(poll, 8000); return; }
+    let es;
+    try{ es = new EventSource('/api/stream'); }
+    catch(e){ poll(); setInterval(poll, 8000); return; }
+    es.onmessage = ev => {
+      try{
+        const j = JSON.parse(ev.data);
+        if(j && j.board){ board = j.board; live = true; render(); }
+      }catch(e){}
+    };
+    es.onerror = ()=>{
+      live = false; render();
+      es.close();
+      setTimeout(connect, 4000);               // 터널이 잠깐 끊겨도 스스로 돌아온다
+    };
+  }
+
+  /* --- 이름 바꾸기: 입력을 멈추면 저장하고 바로 올린다 --- */
+  let nameTimer = null;
+  nameEl.oninput = ()=>{
+    clearTimeout(nameTimer);
+    nameTimer = setTimeout(()=>{
+      const v = nameEl.value.trim().slice(0,16);
+      if(!v) return;
+      pname = v; localStorage.setItem('bb.name', pname);
+      push(Math.max(1, +(localStorage.getItem('bb.best')||0)));
+    }, 600);
+  };
+
+  shareEl.onclick = ()=>{
+    shared = !shared;
+    localStorage.setItem('bb.share', shared ? '1' : '0');
+    shareEl.classList.toggle('on', shared);
+    render();
+    if(shared) push(Math.max(1, +(localStorage.getItem('bb.best')||0)));
+    else leave();
+  };
+
+  trophy.onclick  = ()=>{ lbEl.classList.add('on'); render(); };
+  closeEl.onclick = ()=> lbEl.classList.remove('on');
+  lbEl.onclick    = e => { if(e.target === lbEl) lbEl.classList.remove('on'); };
+
+  /* --- 시동: 서버가 살아있는지 먼저 확인한다 --- */
+  fetch('/api/board').then(r=>{
+    if(!r.ok) throw new Error('no api');
+    return r.json();
+  }).then(j=>{
+    board = (j && j.board) || []; live = true; render();
+    connect();
+    if(!shared){ leave(); return; }              // 비공개로 켜 둔 기기면 남은 줄부터 지운다
+    const b = +(localStorage.getItem('bb.best') || 0);
+    if(b > 0) push(b);                          // 이미 기록이 있으면 바로 순위에 올린다
+  }).catch(()=> off());                         // 랭킹 서버 없는 배포 — 버튼을 숨긴다
+})();
+</script>
+</body>
+</html>
