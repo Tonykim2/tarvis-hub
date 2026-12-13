@@ -1,0 +1,1263 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#06070d">
+<title>CORE BREAKER</title>
+<style>
+/* ──────────────────────────────────────────────────────────────
+   CORE BREAKER
+   자동 채굴 아이들 게임. 배가 혼자 제일 가까운 블록을 캐고,
+   플레이어는 "어떤 무기를 키울지"만 고른다.
+
+   원본(Auto Drill: Galaxy)과 다른 점은 하나다 — 행성이 전부
+   똑같은 동그라미가 아니다. 모양·재질·목표가 행성마다 다르고,
+   배가 「가장 가까운 블록」을 치기 때문에 모양이 그대로 난이도가 된다.
+   ────────────────────────────────────────────────────────────── */
+:root{
+  --bg:#06070d; --panel:#0c0f1a; --line:#1e2740;
+  --ink:#dce6ff; --dim:#6d7a9c; --ok:#4ef0c0; --warn:#ff5d7a;
+  --gold:#ffc552; --boom:#ff6a3d; --armor:#7d8aa8; --core:#c77dff;
+  --rock:#4a7fd4;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;padding:0;height:100%;background:var(--bg);color:var(--ink);
+  font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;overscroll-behavior:none}
+body{display:flex;flex-direction:column;overflow:hidden}
+
+/* 상단: 돈과 진행도. 화면에서 제일 자주 보는 두 가지라 제일 위다. */
+#top{flex:0 0 auto;padding:6px 10px 2px;display:flex;align-items:flex-start;gap:8px}
+#topL{flex:0 0 auto;display:flex;flex-direction:column;gap:5px}
+.ico{width:34px;height:34px;border:1px solid var(--line);border-radius:8px;background:var(--panel);
+  color:var(--ink);font-size:15px;display:flex;align-items:center;justify-content:center;cursor:pointer;
+  font-family:inherit;padding:0;touch-action:manipulation}
+.ico:active{background:#16203a}
+#topC{flex:1 1 auto;text-align:center;min-width:0}
+#cr{font-size:25px;font-weight:700;letter-spacing:-.5px;line-height:1.1}
+#crs{font-size:11px;color:var(--ok)}
+#topR{flex:0 0 auto;text-align:right;font-size:10.5px;color:var(--dim);line-height:1.45}
+#mini{width:54px;height:54px;border:1px solid var(--line);border-radius:7px;background:#04050a;display:block;margin-left:auto}
+#pname{color:var(--ink);font-size:11.5px;font-weight:700}
+#goal{color:var(--gold);font-size:10px}
+
+/* 가운데: 행성. 남는 공간을 전부 먹는다. */
+#stage{flex:1 1 auto;position:relative;min-height:120px;overflow:hidden}
+#cv{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}
+#toast{position:absolute;left:50%;top:14px;transform:translateX(-50%);background:rgba(8,11,20,.94);
+  border:1px solid var(--line);border-radius:9px;padding:7px 13px;font-size:12px;opacity:0;
+  transition:opacity .25s;pointer-events:none;max-width:88%;text-align:center;line-height:1.5}
+#toast.on{opacity:1}
+#affin{position:absolute;right:8px;top:8px;font-size:10px;color:var(--dim);text-align:right;line-height:1.5;pointer-events:none}
+#affin b{color:var(--ok);font-weight:700}
+
+/* 아래: 무기. 스크롤되는 영역은 여기 하나뿐이다. */
+#bot{flex:0 0 auto;background:var(--panel);border-top:1px solid var(--line);
+  padding:7px 8px calc(6px + env(safe-area-inset-bottom))}
+#slots{display:flex;gap:5px;margin-bottom:6px}
+.slot{flex:1 1 0;height:42px;border:1px solid var(--line);border-radius:8px;background:#0a0d16;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;position:relative;
+  font-size:15px;color:var(--dim);cursor:pointer;touch-action:manipulation;overflow:hidden}
+.slot.on{border-color:var(--ok);color:var(--ink);background:#0d1b1c}
+.slot.sel{box-shadow:inset 0 0 0 1px var(--ok)}
+.slot .lv{font-size:8.5px;color:var(--ok);line-height:1}
+.slot.lock{opacity:.4}
+#wlist{max-height:30vh;overflow-y:auto;-webkit-overflow-scrolling:touch}
+.w{display:flex;align-items:center;gap:7px;border:1px solid var(--line);border-radius:9px;
+  padding:6px 7px;margin-bottom:5px;background:#0a0d16;position:relative;overflow:hidden}
+.w.aff{border-color:#2d5e52}
+.wbar{position:absolute;left:0;top:0;bottom:0;background:#122a3f;width:0;z-index:0}
+.w>*{position:relative;z-index:1}
+.wi{flex:0 0 auto;width:28px;height:28px;border:1px solid var(--line);border-radius:6px;
+  display:flex;align-items:center;justify-content:center;font-size:14px}
+.wm{flex:1 1 auto;min-width:0}
+.wn{font-size:12px;font-weight:700;display:flex;gap:5px;align-items:center}
+.wn .tag{font-size:8.5px;color:var(--ok);border:1px solid #2d5e52;border-radius:4px;padding:0 3px}
+.wd{font-size:10px;color:var(--dim)}
+.wb{flex:0 0 auto;min-width:86px;border:1px solid var(--line);border-radius:7px;background:#101726;
+  color:var(--ink);font-size:10.5px;font-family:inherit;padding:7px 6px;cursor:pointer;line-height:1.3;
+  touch-action:manipulation;text-align:center}
+.wb:active{background:#1a2440}
+.wb.no{color:var(--warn);border-color:#43283a}
+.wb.lk{color:var(--gold);border-color:#4a3a1c}
+#act{display:flex;gap:5px;margin-top:6px}
+.ab{flex:1 1 0;border:1px solid var(--line);border-radius:8px;background:#101726;color:var(--ink);
+  font-family:inherit;font-size:11px;padding:9px 4px;cursor:pointer;touch-action:manipulation}
+.ab:active{background:#1a2440}
+.ab.hot{border-color:var(--gold);color:var(--gold)}
+
+/* 겹쳐 뜨는 창. 설정·환생·행성목록이 전부 이걸 쓴다. */
+#ov{position:fixed;inset:0;background:rgba(3,4,8,.93);z-index:20;display:none;
+  flex-direction:column;padding:14px 12px calc(14px + env(safe-area-inset-bottom))}
+#ov.on{display:flex}
+#ovh{flex:0 0 auto;display:flex;align-items:center;gap:8px;margin-bottom:10px}
+#ovt{flex:1 1 auto;font-size:16px;font-weight:700}
+#ovb{flex:1 1 auto;overflow-y:auto;-webkit-overflow-scrolling:touch}
+.card{border:1px solid var(--line);border-radius:10px;padding:10px;margin-bottom:8px;background:var(--panel)}
+.card h4{margin:0 0 4px;font-size:12.5px}
+.card p{margin:0 0 7px;font-size:10.5px;color:var(--dim);line-height:1.6}
+.row{display:flex;align-items:center;gap:8px}
+.row .wb{min-width:92px}
+.big{width:100%;border:1px solid var(--gold);border-radius:9px;background:#1a1407;color:var(--gold);
+  font-family:inherit;font-size:13px;font-weight:700;padding:12px;cursor:pointer;touch-action:manipulation}
+.big:active{background:#2a2110}
+.big.off{opacity:.4;border-color:var(--line);color:var(--dim);background:#0d1017}
+.pl{display:flex;align-items:center;gap:8px;border:1px solid var(--line);border-radius:9px;
+  padding:7px 9px;margin-bottom:5px;background:#0a0d16;cursor:pointer}
+.pl.done{border-color:#2d5e52}
+.pl.lock{opacity:.45}
+.pl canvas{flex:0 0 auto;width:38px;height:38px;border:1px solid var(--line);border-radius:5px;background:#04050a}
+.pl .m{flex:1 1 auto;min-width:0}
+.pl .n{font-size:12px;font-weight:700}
+.pl .g{font-size:9.5px;color:var(--dim);line-height:1.5}
+kbd{background:#141c30;border:1px solid var(--line);border-radius:4px;padding:1px 4px;font-size:10px}
+</style>
+</head>
+<body>
+
+<div id="top">
+  <div id="topL">
+    <button class="ico" id="bMenu" title="행성">🪐</button>
+    <button class="ico" id="bPrs" title="환생">⊕</button>
+    <button class="ico" id="bHelp" title="도움말">?</button>
+  </div>
+  <div id="topC">
+    <div id="cr">0 CR</div>
+    <div id="crs">—</div>
+  </div>
+  <div id="topR">
+    <canvas id="mini" width="54" height="54"></canvas>
+    <div id="pname">—</div>
+    <div id="prog">0 / 0</div>
+    <div id="goal">—</div>
+  </div>
+</div>
+
+<div id="stage">
+  <canvas id="cv"></canvas>
+  <div id="affin"></div>
+  <div id="toast"></div>
+</div>
+
+<div id="bot">
+  <div id="slots"></div>
+  <div id="wlist"></div>
+  <div id="act">
+    <button class="ab" id="aRetry">다시</button>
+    <button class="ab" id="aNext">다음 행성</button>
+    <button class="ab hot" id="aPrs">⊕ 환생</button>
+  </div>
+</div>
+
+<div id="ov">
+  <div id="ovh"><div id="ovt"></div><button class="ico" id="ovx">✕</button></div>
+  <div id="ovb"></div>
+</div>
+
+<script>
+"use strict";
+/* ═══════════════════════════════════════════════════════════════
+   1. 밸런스 — 숫자는 전부 여기 모은다.
+      코드 여기저기 흩어놓으면 조정할 때마다 찾아다녀야 한다.
+   ═══════════════════════════════════════════════════════════════ */
+const BAL = {
+  // 주의: 처음 hpBase=10 / 드릴 1dps 로 두었다가 시뮬레이션에서
+  // 처음 5분간 진행률 0%, 훁득 0 이 나왔다. 아이들 게임은 쇼 30초 안에
+  // 블록이 팅기기 시작해야 한다. 그래서 여기를 크게 낮추고
+  // 성장은 행성당 증가율(hpGrow)에 맡긴다.
+  hpBase: 3,            // 1행성 일반 블록 체력
+  hpGrow: 1.42,          // 행성당 체력 배율
+  crBase: 2.0,           // 1행성 블록당 크레딧
+  crGrow: 1.34,          // 행성당 크레딧 배율
+  goldCr: 12,            // 금 블록 크레딧 배수
+  goldHp: 1.6,
+  armorHp: 9,            // 장갑 블록 체력 배수
+  coreHp: 26,
+  boomDmg: 9999,         // 폭발이 이웃에 주는 피해(사실상 즉사)
+  boomR: 1,              // 폭발 반경(체비셰프 거리)
+  costGrow: 1.088,       // 무기 강화 비용 증가율
+  dmgPow: 1.14,          // 레벨 → 피해 지수
+  laserSpread: 2.4,      // 레이저가 한 줄에 뿌리는 총 피해 배수.
+                         // 줄에 블록이 적을수록 칸당 피해가 커진다 → 성긴 격자에 강함
+  offlineRate: 0.40,     // 자리 비움 수익률. 원본은 이게 1.0 이상이라
+                         // 「끄는 게 하는 것보다 이득」이 됐다. 여기선 절대 안 그렇게 둔다.
+  offlineCapH: 2,        // 자리 비움 최대 인정 시간
+  slotsStart: 3,
+  slotsMax: 6
+};
+
+/* ═══════════════════════════════════════════════════════════════
+   2. 무기 — 공격 "패턴"이 서로 달라야 행성 모양이 의미를 가진다.
+      전부 「가장 가까운 거 때리기」면 모양을 아무리 바꿔도 똑같다.
+   ═══════════════════════════════════════════════════════════════ */
+const WEAPONS = [
+  { id:'drill',  ic:'⌖', name:'드릴',     dps:3,    cost:8,
+    desc:'가장 가까운 블록 하나. 가장 빠르다.' },
+  { id:'scatter',ic:'✴', name:'산탄',     dps:7,    cost:300,
+    desc:'주변 블록 3개를 동시에. 흩어진 지형에 강하다.' },
+  { id:'chain',  ic:'⌁', name:'연쇄',     dps:18,   cost:2500,
+    desc:'맞은 블록에서 이웃 2칸으로 튄다. 빽빽할수록 강하다.' },
+  { id:'saw',    ic:'✺', name:'회전톱',   dps:46,   cost:1.5e4,
+    desc:'배 주위를 돌며 닿는 것을 전부 깎는다. 가장자리에 강하다.' },
+  { id:'mortar', ic:'◎', name:'박격포',   dps:120,  cost:9e4,
+    desc:'가장 빽빽한 곳에 3×3 포격. 폭발 광맥을 터뜨리는 데 최고다.' },
+  { id:'laser',  ic:'═', name:'관통레이저',dps:320,  cost:7e5,
+    desc:'가로 한 줄을 끝까지 관통한다. 성긴 격자를 한 번에 쓸어낸다.' }
+];
+const WBY = {}; WEAPONS.forEach((w,i)=>{ WBY[w.id]=w; w.tier=i; });
+
+/* ═══════════════════════════════════════════════════════════════
+   3. 행성 — 이 게임의 전부.
+
+   원본은 행성 50개가 전부 같은 동그라미이고 체력 숫자만 커진다.
+   여기서는 세 가지를 행성마다 손으로 정한다:
+     shape    모양. 배가 「제일 가까운 블록」을 치므로 모양이 곧 속도다.
+     veins    폭발 광맥. 한 방이 수십 칸을 날리는 쾌감은 전부 여기서 나온다.
+     goal     클리어 조건. 원본은 영원히 "다 캐라" 하나뿐이라 엑셀이 됐다.
+
+   aff(affinity)는 그 모양에 잘 듣는 무기다. 이게 있어야 낡은 무기가
+   계속 쓸모 있고, 「무기 고르기」가 「행성 읽기」가 된다.
+   ═══════════════════════════════════════════════════════════════ */
+const PLANETS = [
+  { n:'토석 I',    sub:'둥글고 평범하다. 몸풀기.',
+    cols:26, rows:26, shape:'disc', goal:{t:'clear'},
+    veins:0, gold:2, armor:0, aff:{} },
+
+  { n:'토석 II',   sub:'폭발 광맥이 묻혀 있다.',
+    cols:31, rows:31, shape:'disc', goal:{t:'clear'},
+    veins:3, gold:3, armor:0, aff:{mortar:2.2} },
+
+  { n:'고리 성단', sub:'속이 비었다. 배가 테두리를 돈다.',
+    cols:40, rows:40, shape:'ring', goal:{t:'clear'},
+    veins:2, gold:4, armor:0, aff:{saw:2.4} },
+
+  { n:'파편대',    sub:'조각으로 흩어졌다. 이동에 시간을 다 쓴다.',
+    cols:42, rows:46, shape:'islands', goal:{t:'clear'},
+    veins:3, gold:5, armor:0, aff:{scatter:2.6} },
+
+  { n:'봉인된 핵', sub:'장갑 껍질 안에 코어가 있다. 코어만 깨면 끝.',
+    cols:40, rows:40, shape:'disc', goal:{t:'core'},
+    veins:2, gold:3, armor:'core', aff:{mortar:1.8, chain:1.6} },
+
+  { n:'격자 광구', sub:'구멍이 숭숭하다. 한 줄로 꿰면 쓸려나간다.',
+    cols:44, rows:44, shape:'lattice', goal:{t:'clear'},
+    veins:4, gold:4, armor:0, aff:{laser:3.0} },
+
+  { n:'모래시계',  sub:'허리가 잘록하다. 위아래가 따로 논다.',
+    cols:40, rows:52, shape:'hourglass', goal:{t:'clear'},
+    veins:4, gold:5, armor:'band', aff:{laser:2.0, saw:1.6} },
+
+  { n:'초승 지대', sub:'제한 시간 90초. 70%만 캐면 통과.',
+    cols:44, rows:44, shape:'crescent', goal:{t:'timed', sec:90, pct:0.70},
+    veins:5, gold:6, armor:0, aff:{saw:2.2, chain:1.8} },
+
+  { n:'나선 광맥', sub:'광맥이 안쪽으로 말려 들어간다.',
+    cols:46, rows:46, shape:'spiral', goal:{t:'clear'},
+    veins:6, gold:6, armor:0, aff:{chain:2.4} },
+
+  { n:'화약고',    sub:'연쇄 18칸을 한 번 터뜨리면 통과.',
+    cols:44, rows:44, shape:'disc', goal:{t:'chain', n:18},
+    veins:10, gold:4, armor:0, aff:{mortar:3.0} },
+
+  { n:'이중 장갑', sub:'겉이 단단하다. 뚫고 들어가야 한다.',
+    cols:44, rows:48, shape:'disc', goal:{t:'clear'},
+    veins:5, gold:7, armor:'shell', aff:{chain:2.0, mortar:1.8} },
+
+  { n:'심층 코어', sub:'장갑 + 코어. 제한 시간 120초.',
+    cols:46, rows:50, shape:'blob', goal:{t:'core', sec:120},
+    veins:6, gold:8, armor:'core', aff:{mortar:2.4, laser:1.8} }
+];
+
+/* 13번째부터는 위 12개를 섞어서 끝없이 만든다.
+   아이들 게임은 끝이 없어야 하지만, 손으로 만든 앞쪽이 가르치는 역할을 한다. */
+const SHAPES = ['disc','ring','islands','lattice','hourglass','crescent','spiral','blob'];
+const ARMORS = [0,0,'shell','band','core'];
+const GOALS  = [{t:'clear'},{t:'clear'},{t:'clear'},{t:'core'},
+                {t:'timed',sec:100,pct:0.72},{t:'chain',n:22}];
+const defCache = {};
+function planetDef(i){
+  if(i < PLANETS.length) return PLANETS[i];
+  if(defCache[i]) return defCache[i];
+  // 주의: 처음엔 (i*7)%8 같은 나눔셈으로 모양을 고랐다.
+  // 그러면 주기가 맞아떨어지는 행성들이 통째로 똑같아진다
+  // (41·81·201행성이 전부 동일한 바이트었다). 비난한 대상인
+  // 「엑셀 시트」를 제가 바로 재현한 샘이라 해싱 시드로 바꿨다.
+  const r = rngOf(((i*2654435761)>>>0) ^ 0x9e3779b9);
+  for(let k=0;k<6;k++) r();                       // 초기 상태 흐림 빼기
+  const sh = SHAPES[Math.floor(r()*SHAPES.length)];
+  const g  = GOALS[Math.floor(r()*GOALS.length)];
+  const base = Math.min(58, 36 + Math.floor(i*0.55));
+  const d = {
+    n:'섹터 '+(i+1), sub:'심우주. 무엇이 나올지 모른다.',
+    cols: base + Math.floor(r()*9) - 4,
+    rows: base + Math.floor(r()*13) - 4,
+    shape:sh, goal:g,
+    veins:2+Math.floor(r()*9), gold:3+Math.floor(r()*7),
+    armor:ARMORS[Math.floor(r()*ARMORS.length)],
+    aff:{ [WEAPONS[Math.floor(r()*WEAPONS.length)].id]: 1.6+Math.round(r()*14)/10 }
+  };
+  defCache[i]=d;
+  return d;
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   4. 결정적 난수 — 같은 행성은 몇 번을 다시 와도 똑같아야 한다.
+      Math.random 을 쓰면 「아까 그 금맥」이 사라져서 공략이 불가능해진다.
+   ═══════════════════════════════════════════════════════════════ */
+function rngOf(seed){
+  let s = seed>>>0 || 1;
+  return function(){
+    s ^= s<<13; s>>>=0; s ^= s>>17; s ^= s<<5; s>>>=0;
+    return s/4294967296;
+  };
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   5. 행성 만들기 — 정의 → 실제 격자
+   ═══════════════════════════════════════════════════════════════ */
+const EMPTY=0, ROCK=1, GOLD=2, BOOM=3, ARMOR=4, CORE=5;
+
+function buildPlanet(idx){
+  const d = planetDef(idx);
+  const C = d.cols, R = d.rows;
+  const rnd = rngOf(1337 + idx*7919);
+  const type = new Uint8Array(C*R);
+  const cx=(C-1)/2, cy=(R-1)/2;
+  const rad = Math.min(C,R)/2 - 1;
+
+  /* ── 모양. 배가 가장 가까운 블록을 치므로, 이 함수 하나가 체감 속도를 정한다. ── */
+  const inside = (x,y)=>{
+    const dx=x-cx, dy=y-cy, dist=Math.hypot(dx,dy);
+    const ang=Math.atan2(dy,dx);
+    switch(d.shape){
+      case 'disc':   return dist <= rad*(0.92 + 0.08*Math.sin(ang*5));
+      case 'ring':   return dist <= rad && dist >= rad*0.52;
+      case 'crescent': {
+        const inMain = dist <= rad;
+        const bx=cx+rad*0.46, by=cy-rad*0.16;
+        const inBite = Math.hypot(x-bx,y-by) <= rad*0.80;
+        return inMain && !inBite;
+      }
+      case 'islands': {
+        // 섬 7개. 떨어져 있을수록 배가 이동에 시간을 쓴다.
+        for(let k=0;k<7;k++){
+          const a=k/7*Math.PI*2+0.4, rr=rad*(k%2?0.78:0.44);
+          const ix=cx+Math.cos(a)*rr, iy=cy+Math.sin(a)*rr;
+          if(Math.hypot(x-ix,y-iy) <= rad*0.235) return true;
+        }
+        return Math.hypot(dx,dy) <= rad*0.17;
+      }
+      case 'lattice': {
+        if(dist > rad) return false;
+        return !((x%5===2 && y%3!==0) || (y%5===2 && x%3!==0));
+      }
+      case 'hourglass': {
+        const t = Math.abs(dy)/(R/2);
+        const w = rad*(0.26 + 0.80*t*t);
+        return Math.abs(dx) <= w && Math.abs(dy) <= R/2-1;
+      }
+      case 'spiral': {
+        if(dist > rad || dist < 2) return false;
+        const turns = 3.2;
+        const phase = (ang/(Math.PI*2) + dist/rad*turns);
+        return (phase - Math.floor(phase)) < 0.56;
+      }
+      case 'blob': {
+        const wob = 1 + 0.22*Math.sin(ang*3+1.1) + 0.14*Math.sin(ang*7-0.4);
+        return dist <= rad*0.92*wob;
+      }
+    }
+    return dist <= rad;
+  };
+
+  for(let y=0;y<R;y++) for(let x=0;x<C;x++)
+    if(inside(x,y)) type[y*C+x]=ROCK;
+
+  const at=(x,y)=> (x<0||y<0||x>=C||y>=R) ? EMPTY : type[y*C+x];
+  const set=(x,y,v)=>{ if(x>=0&&y>=0&&x<C&&y<R && type[y*C+x]!==EMPTY) type[y*C+x]=v; };
+
+  /* ── 장갑. 「어디를 못 파게 할 것인가」가 곧 「어디로 파게 할 것인가」다. ── */
+  if(d.armor==='shell'){
+    const cp = type.slice();
+    for(let y=0;y<R;y++) for(let x=0;x<C;x++){
+      if(cp[y*C+x]===EMPTY) continue;
+      let edge=false;
+      for(let j=-2;j<=2&&!edge;j++) for(let i=-2;i<=2;i++){
+        const xx=x+i, yy=y+j;
+        if(xx<0||yy<0||xx>=C||yy>=R||cp[yy*C+xx]===EMPTY){ edge=true; break; }
+      }
+      if(edge) type[y*C+x]=ARMOR;
+    }
+  } else if(d.armor==='band'){
+    for(let y=0;y<R;y++) if(y%7===3) for(let x=0;x<C;x++) set(x,y,ARMOR);
+  } else if(d.armor==='core'){
+    const cxr=Math.round(cx), cyr=Math.round(cy);
+    for(let y=0;y<R;y++) for(let x=0;x<C;x++){
+      const dd=Math.hypot(x-cxr,y-cyr);
+      if(dd<=2.2) set(x,y,CORE);
+      else if(dd<=4.6) set(x,y,ARMOR);
+    }
+    // 코어가 모양 밖으로 깎여나간 경우 한 칸은 반드시 심는다.
+    let has=false; for(let i=0;i<type.length;i++) if(type[i]===CORE){has=true;break;}
+    if(!has) type[cyr*C+cxr]=CORE;
+  }
+
+  /* ── 폭발 광맥. 무작위로 흩뿌리면 "가끔 터지네"로 끝난다.
+       줄로 이어 놔야 한 방이 수십 칸을 날린다. 쾌감은 전부 여기서 나온다. ── */
+  const cells=[];
+  for(let i=0;i<type.length;i++) if(type[i]===ROCK) cells.push(i);
+  for(let v=0; v<d.veins && cells.length; v++){
+    let p = cells[Math.floor(rnd()*cells.length)];
+    let x = p%C, y = (p-x)/C;
+    let a = rnd()*Math.PI*2;
+    const len = 12 + Math.floor(rnd()*16);
+    for(let s=0;s<len;s++){
+      a += (rnd()-0.5)*0.9;
+      x += Math.cos(a); y += Math.sin(a);
+      const xi=Math.round(x), yi=Math.round(y);
+      if(xi<0||yi<0||xi>=C||yi>=R) break;
+      if(at(xi,yi)===ROCK) type[yi*C+xi]=BOOM;
+    }
+  }
+
+  /* ── 금맥. 장갑 안에 넣으면 금고가 되고, 바깥에 두면 미끼가 된다. ── */
+  for(let g=0; g<d.gold && cells.length; g++){
+    const p = cells[Math.floor(rnd()*cells.length)];
+    const gx=p%C, gy=(p-gx)/C, gr=1+Math.floor(rnd()*2);
+    for(let j=-gr;j<=gr;j++) for(let i=-gr;i<=gr;i++)
+      if(Math.hypot(i,j)<=gr && at(gx+i,gy+j)===ROCK) type[(gy+j)*C+(gx+i)]=GOLD;
+  }
+
+  /* ── 체력. 행성이 깊어질수록 커지는 유일한 숫자. ── */
+  const mul = Math.pow(BAL.hpGrow, idx);
+  const base = BAL.hpBase*mul;
+  const hp = new Float32Array(C*R);
+  let total=0;
+  for(let i=0;i<type.length;i++){
+    const t=type[i]; if(t===EMPTY) continue;
+    hp[i] = t===GOLD ? base*BAL.goldHp
+          : t===ARMOR? base*BAL.armorHp
+          : t===CORE ? base*BAL.coreHp
+          : t===BOOM ? base*0.55
+          : base;
+    total++;
+  }
+  return { def:d, cols:C, rows:R, type, hp, hp0:hp.slice(), total, left:total, idx };
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   6. 저장 상태
+   ═══════════════════════════════════════════════════════════════ */
+const SKEY='cb_save_v1';
+const DEF = {
+  cr:0, planet:0, best:0, runBest:0,
+  lv:{drill:1}, own:['drill'],
+  slots:['drill',null,null],
+  pp:0, perk:{slot:0,dmg:0,cr:0,off:0},
+  runs:0, cleared:{}, t:0
+};
+let S = load();
+function load(){
+  try{
+    const raw=localStorage.getItem(SKEY);
+    if(!raw) return JSON.parse(JSON.stringify(DEF));
+    const o=JSON.parse(raw);
+    return Object.assign(JSON.parse(JSON.stringify(DEF)), o);
+  }catch(e){ return JSON.parse(JSON.stringify(DEF)); }
+}
+let saveT=0;
+function save(){
+  S.t=Date.now();
+  try{ localStorage.setItem(SKEY, JSON.stringify(S)); }catch(e){}
+}
+
+/* 영구 강화 효과 */
+const perkDmg = ()=> 1 + S.perk.dmg*0.22;
+const perkCr  = ()=> 1 + S.perk.cr*0.30;
+const slotCount = ()=> Math.min(BAL.slotsMax, BAL.slotsStart + S.perk.slot);
+const offlineH  = ()=> BAL.offlineCapH + S.perk.off*0.5;
+
+/* 무기 수치 */
+function wDmg(id){
+  const w=WBY[id], lv=S.lv[id]||0;
+  if(!lv) return 0;
+  return w.dps * Math.pow(lv, BAL.dmgPow) * perkDmg();
+}
+function wCost(id){
+  const w=WBY[id], lv=S.lv[id]||0;
+  return Math.ceil(w.cost * Math.pow(BAL.costGrow, lv));
+}
+function wUnlockCost(id){ return WBY[id].cost; }
+function affOf(id){ const a=P && P.def.aff; return (a && a[id]) || 1; }
+
+/* ═══════════════════════════════════════════════════════════════
+   7. 숫자 표기 — 1.23M 처럼. 자릿수 세게 만들면 안 된다.
+   ═══════════════════════════════════════════════════════════════ */
+const UNITS=['','K','M','B','T','aa','ab','ac','ad','ae','af','ag'];
+function fmt(v){
+  if(!isFinite(v)) return '∞';
+  if(v<0) return '-'+fmt(-v);
+  if(v<1000) return (v<10 && v%1) ? v.toFixed(1) : Math.floor(v).toString();
+  let u=0; while(v>=1000 && u<UNITS.length-1){ v/=1000; u++; }
+  return (v<10?v.toFixed(2):v<100?v.toFixed(1):Math.floor(v))+UNITS[u];
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   8. 화면
+   ═══════════════════════════════════════════════════════════════ */
+const cv=document.getElementById('cv'), ctx=cv.getContext('2d');
+const mini=document.getElementById('mini'), mctx=mini.getContext('2d');
+const stage=document.getElementById('stage');
+let VW=0, VH=0, DPR=1, cell=8, ox=0, oy=0;
+let layer=null, lctx=null;   // 블록만 그려두는 뒷판. 매 프레임 3천 칸을 다시 그리면 폰이 죽는다.
+let dirty=[];                // 이번 프레임에 바뀐 칸만 다시 칠한다.
+
+let P=null;        // 현재 행성
+let ship={x:0,y:0,vx:0,vy:0,a:0};
+let shots=[], parts=[], pops=[];
+let sawA=0;
+let runCR=0, goalTimer=0, bestChain=0, lastChain=0;
+let cleared=false, failed=false;
+let autoNext=0, autoRetry=0;
+
+function resize(){
+  DPR=Math.min(2, window.devicePixelRatio||1);
+  VW=stage.clientWidth; VH=stage.clientHeight;
+  if(VW<2||VH<2) return;
+  cv.width=Math.round(VW*DPR); cv.height=Math.round(VH*DPR);
+  ctx.setTransform(DPR,0,0,DPR,0,0);
+  ctx.imageSmoothingEnabled=false;
+  if(P) layout();
+}
+function layout(){
+  cell = Math.max(2, Math.floor(Math.min(VW/P.cols, VH/P.rows)));
+  ox = Math.floor((VW - cell*P.cols)/2);
+  oy = Math.floor((VH - cell*P.rows)/2);
+  layer = document.createElement('canvas');
+  layer.width = Math.max(1,Math.round(P.cols*cell*DPR));
+  layer.height= Math.max(1,Math.round(P.rows*cell*DPR));
+  lctx = layer.getContext('2d');
+  lctx.setTransform(DPR,0,0,DPR,0,0);
+  lctx.imageSmoothingEnabled=false;
+  repaintAll();
+}
+
+/* 블록 색. 체력이 닳으면 어두워져서 「거의 깨졌다」가 눈에 보인다. */
+function blockPaint(i){
+  const t=P.type[i];
+  if(t===EMPTY) return null;
+  const f = Math.max(0.18, P.hp[i]/P.hp0[i]);
+  switch(t){
+    case GOLD:  return 'rgba(255,197,82,'+(0.35+0.65*f)+')';
+    case BOOM:  return 'rgba(255,106,61,'+(0.42+0.58*f)+')';
+    case ARMOR: return 'rgba(125,138,168,'+(0.34+0.66*f)+')';
+    case CORE:  return 'rgba(199,125,255,'+(0.40+0.60*f)+')';
+    default: {
+      const d = 0.30 + 0.70*f;
+      return 'rgba(74,127,212,'+d+')';
+    }
+  }
+}
+function paintCell(i){
+  const x=i%P.cols, y=(i-x)/P.cols;
+  lctx.clearRect(x*cell, y*cell, cell, cell);
+  const c=blockPaint(i);
+  if(!c) return;
+  lctx.fillStyle=c;
+  lctx.fillRect(x*cell, y*cell, cell-(cell>4?1:0), cell-(cell>4?1:0));
+}
+function repaintAll(){
+  lctx.clearRect(0,0,P.cols*cell,P.rows*cell);
+  for(let i=0;i<P.type.length;i++) if(P.type[i]!==EMPTY) paintCell(i);
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   9. 채굴
+   ═══════════════════════════════════════════════════════════════ */
+function crPerBlock(){
+  return BAL.crBase * Math.pow(BAL.crGrow, P.idx) * perkCr();
+}
+function gx(i){ const x=i%P.cols; return ox + x*cell + cell/2; }
+function gy(i){ const x=i%P.cols; return oy + ((i-x)/P.cols)*cell + cell/2; }
+
+/* 한 칸에 피해를 준다. 깨지면 chain 깊이를 들고 폭발을 전파한다. */
+function hit(i, dmg, depth){
+  if(i<0 || i>=P.type.length) return 0;
+  const t=P.type[i];
+  if(t===EMPTY) return 0;
+  P.hp[i] -= dmg;
+  if(P.hp[i] > 0){ dirty.push(i); return 0; }
+
+  // 깨졌다
+  P.type[i]=EMPTY; P.left--; dirty.push(i);
+  let got = crPerBlock() * (t===GOLD?BAL.goldCr : t===CORE?40 : t===ARMOR?2.5 : 1);
+  S.cr += got; runCR += got;
+  let n = 1;
+  burst(gx(i), gy(i), t);
+  if(t===GOLD || t===CORE) pops.push({x:gx(i),y:gy(i),v:'+'+fmt(got),c:t===CORE?'#c77dff':'#ffc552',l:1});
+
+  if(t===CORE) checkGoal('core');
+  // 마지목 블록은 여기서 바로 트집는다. 루프의 주기 검사만 믿으면
+  // 마무리 터지고 나서 0.25초 뒤에 클리어가 떨려 붙는다.
+  if(P.left<=0) checkGoal();
+
+  // 폭발 블록은 이웃을 즉사시킨다. 광맥이 줄로 이어져 있으면 여기서 연쇄가 달린다.
+  if(t===BOOM && depth<400){
+    const x=i%P.cols, y=(i-x)/P.cols, R=BAL.boomR;
+    for(let j=-R;j<=R;j++) for(let k=-R;k<=R;k++){
+      if(!j&&!k) continue;
+      const xx=x+k, yy=y+j;
+      if(xx<0||yy<0||xx>=P.cols||yy>=P.rows) continue;
+      n += hit(yy*P.cols+xx, BAL.boomDmg, depth+1);
+    }
+  }
+  return n;
+}
+
+function burst(x,y,t){
+  if(parts.length>260) return;
+  const c = t===GOLD?'#ffc552' : t===BOOM?'#ff6a3d' : t===CORE?'#c77dff'
+          : t===ARMOR?'#7d8aa8' : '#8ab6ff';
+  const k = t===BOOM?7:3;
+  for(let i=0;i<k;i++)
+    parts.push({x,y,vx:(Math.random()-.5)*110,vy:(Math.random()-.5)*110,l:0.42,c});
+}
+
+/* 가장 가까운 블록 찾기. 배의 이동과 모든 무기가 이걸 기준으로 돈다. */
+function nearest(px,py,skipArmor){
+  let best=-1, bd=Infinity, hitR=-1;
+  // 배가 곝자 밖에 나가 있으면 가쟀리로 당기서 탐색을 시작한다.
+  // 얼마든 멀리 밖에 있을 수 있고, 그만큼 헛도는 링을 도는 것은 낭몽이다.
+  const cxi = Math.max(0, Math.min(P.cols-1, Math.floor((px-ox)/cell)));
+  const cyi = Math.max(0, Math.min(P.rows-1, Math.floor((py-oy)/cell)));
+  const consider = (xx,yy)=>{
+    if(xx<0||yy<0||xx>=P.cols||yy>=P.rows) return false;
+    const i=yy*P.cols+xx, t=P.type[i];
+    if(t===EMPTY) return false;
+    if(skipArmor && t===ARMOR) return false;
+    const d=(gx(i)-px)**2+(gy(i)-py)**2;
+    if(d<bd){ bd=d; best=i; }
+    return true;
+  };
+  // 안쪽에서 바깥으로 링을 넓혀가며 찾는다. 3천 칸을 매번 전수조사하면 느리다.
+  const maxR = Math.max(P.cols,P.rows);
+  for(let r=0; r<maxR; r++){
+    let found=false;
+    if(r===0){
+      found = consider(cxi,cyi);
+    } else {
+      // 둘레만 훑는다. 예전엔 (2r+1)^2 칸을 전부 돌며 둘레가 아닌 칸을
+      // continue 로 버렸다. 둘레 길이 O(r) 짜리 일을 O(r^2) 로 한 셀이라
+      // 전진 탐색이 O(R^3) 이 됐고, 60칸 곝자에서 한 호출에
+      // 7만 번을 도는 바람에 프레임을 잡아먹었다.
+      for(let k=-r;k<=r;k++){
+        if(consider(cxi+k, cyi-r)) found=true;
+        if(consider(cxi+k, cyi+r)) found=true;
+      }
+      for(let j=-r+1;j<=r;j++){
+        if(consider(cxi-r, cyi+j-1)) found=true;
+        if(consider(cxi+r, cyi+j-1)) found=true;
+      }
+    }
+    if(found && hitR<0) hitR=r;
+    // 반지름을 한 칸 더 넓혀보고 끝낸다. 대각선 쪽이 더 가까울 수 있어서.
+    if(hitR>=0 && r>=hitR+1) break;
+  }
+  if(best<0 && skipArmor) return nearest(px,py,false);
+  return best;
+}
+
+/* 가장 빽빽한 자리 — 박격포가 노리는 곳. 포격은 덩어리 한가운데에 꽂혀야 맛이다. */
+function densest(){
+  let best=-1, bs=-1;
+  const step=Math.max(1,Math.floor(P.cols/14));
+  for(let y=1;y<P.rows-1;y+=step) for(let x=1;x<P.cols-1;x+=step){
+    let s=0;
+    for(let j=-2;j<=2;j++) for(let k=-2;k<=2;k++){
+      const xx=x+k, yy=y+j;
+      if(xx<0||yy<0||xx>=P.cols||yy>=P.rows) continue;
+      const t=P.type[yy*P.cols+xx];
+      if(t!==EMPTY) s += (t===BOOM?4:1);   // 폭발 블록이 있으면 거길 노린다
+    }
+    if(s>bs){ bs=s; best=y*P.cols+x; }
+  }
+  return bs>0?best:-1;
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   10. 무기 발사 — 패턴이 전부 다르다.
+   ═══════════════════════════════════════════════════════════════ */
+const FIRE_RATE = { drill:0.16, scatter:0.34, chain:0.42, saw:0.10, mortar:0.75, laser:1.05 };
+let cool = {};
+
+function fireAll(dt){
+  for(const id of S.slots){
+    if(!id) continue;
+    const rate = FIRE_RATE[id] || 0.3;
+    cool[id] = (cool[id]||0) - dt;
+    if(cool[id] > 0) continue;
+    cool[id] = rate;
+    const dmg = wDmg(id) * affOf(id) * rate;   // 초당 피해를 발사 간격에 맞춰 환산
+    fire(id, dmg);
+  }
+}
+
+function fire(id, dmg){
+  let chain = 0;
+  if(id==='drill'){
+    const i=nearest(ship.x,ship.y,true);
+    if(i<0) return;
+    shots.push({x:ship.x,y:ship.y,tx:gx(i),ty:gy(i),l:0.09,c:'#4ef0c0',w:1.4});
+    chain = hit(i,dmg,0);
+
+  } else if(id==='scatter'){
+    const i=nearest(ship.x,ship.y,true); if(i<0) return;
+    const x=i%P.cols, y=(i-x)/P.cols;
+    for(let k=0;k<3;k++){
+      const xx=x+Math.round((Math.random()-.5)*7), yy=y+Math.round((Math.random()-.5)*7);
+      if(xx<0||yy<0||xx>=P.cols||yy>=P.rows) continue;
+      const j=yy*P.cols+xx;
+      if(P.type[j]===EMPTY) continue;
+      shots.push({x:ship.x,y:ship.y,tx:gx(j),ty:gy(j),l:0.11,c:'#ffd77a',w:1.1});
+      chain += hit(j,dmg/3,0);
+    }
+
+  } else if(id==='chain'){
+    let i=nearest(ship.x,ship.y,true); if(i<0) return;
+    let px=ship.x, py=ship.y;
+    for(let k=0;k<3 && i>=0;k++){
+      shots.push({x:px,y:py,tx:gx(i),ty:gy(i),l:0.13,c:'#7ad7ff',w:1.2});
+      px=gx(i); py=gy(i);
+      chain += hit(i,dmg/2,0);
+      i = nearest(px+(Math.random()-.5)*cell*3, py+(Math.random()-.5)*cell*3, true);
+    }
+
+  } else if(id==='saw'){
+    // 배 주위를 도는 톱날. 가장자리를 훑기 때문에 고리·초승달에서 압도적이다.
+    const r = cell*3.4;
+    const bx = ship.x+Math.cos(sawA)*r, by = ship.y+Math.sin(sawA)*r;
+    const cxi=Math.floor((bx-ox)/cell), cyi=Math.floor((by-oy)/cell);
+    for(let j=-1;j<=1;j++) for(let k=-1;k<=1;k++){
+      const xx=cxi+k, yy=cyi+j;
+      if(xx<0||yy<0||xx>=P.cols||yy>=P.rows) continue;
+      const i=yy*P.cols+xx;
+      if(P.type[i]!==EMPTY) chain += hit(i,dmg/3,0);
+    }
+
+  } else if(id==='mortar'){
+    const i = densest(); if(i<0) return;
+    const x=i%P.cols, y=(i-x)/P.cols;
+    shots.push({x:ship.x,y:ship.y,tx:gx(i),ty:gy(i),l:0.22,c:'#ff9a4d',w:2.2});
+    for(let j=-1;j<=1;j++) for(let k=-1;k<=1;k++){
+      const xx=x+k, yy=y+j;
+      if(xx<0||yy<0||xx>=P.cols||yy>=P.rows) continue;
+      chain += hit(yy*P.cols+xx, dmg, 0);
+    }
+    burst(gx(i),gy(i),BOOM);
+
+  } else if(id==='laser'){
+    // 블록이 제일 많은 가로줄을 통째로 관통. 성긴 격자에서 한 번에 쓸린다.
+    let bestY=-1, bn=-1;
+    for(let y=0;y<P.rows;y++){
+      let n=0;
+      for(let x=0;x<P.cols;x++) if(P.type[y*P.cols+x]!==EMPTY) n++;
+      if(n>bn){ bn=n; bestY=y; }
+    }
+    if(bn<=0) return;
+    // 칸당 피해 = 총피해/칸수. 줄이 성길수록 한 칸이 받는 게 커진다.
+    shots.push({x:ox,y:oy+bestY*cell+cell/2, tx:ox+P.cols*cell, ty:oy+bestY*cell+cell/2,
+                l:0.2, c:'#ff5df0', w:Math.max(2,cell*0.8)});
+    const per = dmg * BAL.laserSpread / Math.max(1,bn);
+    for(let x=0;x<P.cols;x++){
+      const i=bestY*P.cols+x;
+      if(P.type[i]!==EMPTY) chain += hit(i, per, 0);
+    }
+  }
+
+  if(chain>1){
+    lastChain=chain;
+    if(chain>bestChain) bestChain=chain;
+    if(chain>=6) pops.push({x:ship.x,y:ship.y-cell*2,v:'연쇄 '+chain,c:'#ff6a3d',l:1.1});
+    if(P.def.goal.t==='chain' && chain>=P.def.goal.n) checkGoal('chain');
+  }
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   11. 목표 판정
+   ═══════════════════════════════════════════════════════════════ */
+function goalText(){
+  const g=P.def.goal;
+  if(g.t==='clear') return '전부 캐기';
+  if(g.t==='core')  return '코어 파괴'+(g.sec?' · '+Math.ceil(goalTimer)+'초':'');
+  if(g.t==='timed') return Math.round(g.pct*100)+'% · '+Math.ceil(goalTimer)+'초';
+  if(g.t==='chain') return '연쇄 '+g.n+'회 (최고 '+bestChain+')';
+  return '';
+}
+function checkGoal(reason){
+  if(cleared||failed) return;
+  const g=P.def.goal;
+  let done=false;
+  if(g.t==='clear') done = P.left<=0;
+  else if(g.t==='core') done = reason==='core' || !P.type.includes(CORE);
+  else if(g.t==='timed') done = (1 - P.left/P.total) >= g.pct;
+  else if(g.t==='chain') done = reason==='chain' || bestChain>=g.n;
+  if(P.left<=0) done=true;
+  if(done) win();
+}
+function win(){
+  if(cleared) return;
+  cleared=true;
+  S.cleared[P.idx]=1;
+  if(P.idx+1 > S.best) S.best = P.idx+1;
+  if(P.idx+1 > (S.runBest||0)) S.runBest = P.idx+1;
+  save();
+  toast('🪐 '+P.def.n+' 완료 — '+fmt(runCR)+' CR 획득\n3초 뒤 다음 행성으로');
+  autoNext = 3;
+  drawUI();
+}
+function lose(){
+  if(failed||cleared) return;
+  failed=true;
+  autoRetry = 4;
+  toast('⏱ 시간 초과 — '+Math.round((1-P.left/P.total)*100)+'% 까지 캤다.\n4초 뒤 다시 들어간다. 무기를 키우면 다음엔 뚫린다');
+  drawUI();
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   12. 루프
+   ═══════════════════════════════════════════════════════════════ */
+let last=0, acc=0, running=true;
+function frame(ts){
+  requestAnimationFrame(frame);
+  if(!P||!layer) return;
+  if(!last) last=ts;
+  let dt=(ts-last)/1000; last=ts;
+  if(dt>0.25) dt=0.25;            // 탭 전환 후 한꺼번에 몰아치는 것 방지
+  try{ step(dt); draw(); }
+  catch(e){
+    // 루프가 한 번 죽으면 게임이 통째로 멈춘다. 조용히 죽는 게 제일 나쁘다.
+    running=false;
+    toast('⚠ 오류: '+(e&&e.message||e));
+    console.error(e);
+  }
+}
+function step(dt){
+  sawA += dt*9;
+
+  // 배는 가장 가까운 블록 쪽으로 미끄러진다. 정확히 붙지 않고 조금 떨어져 공전한다.
+  const i = nearest(ship.x, ship.y, true);
+  if(i>=0){
+    const tx=gx(i), ty=gy(i);
+    const dx=tx-ship.x, dy=ty-ship.y, d=Math.hypot(dx,dy)||1;
+    const want = cell*3.0;
+    const pull = (d-want)/Math.max(1,d);
+    const sp = 290 + S.perk.dmg*6;
+    ship.vx += dx*pull*dt*6; ship.vy += dy*pull*dt*6;
+    ship.vx += -dy/d*dt*120; ship.vy += dx/d*dt*120;   // 접선 성분 → 공전
+    const v=Math.hypot(ship.vx,ship.vy);
+    if(v>sp){ ship.vx=ship.vx/v*sp; ship.vy=ship.vy/v*sp; }
+    ship.vx*=0.94; ship.vy*=0.94;
+    ship.a=Math.atan2(ship.vy,ship.vx);
+  }
+  ship.x+=ship.vx*dt; ship.y+=ship.vy*dt;
+
+  if(!cleared && !failed){
+    fireAll(dt);
+    const g=P.def.goal;
+    if(g.sec!==undefined || g.t==='timed'){
+      goalTimer -= dt;
+      if(goalTimer<=0){
+        if(g.t==='timed' && (1-P.left/P.total) >= g.pct) win(); else lose();
+      }
+    }
+    checkGoal();
+  }
+
+  if(autoNext>0){ autoNext-=dt; if(autoNext<=0){ autoNext=0; go(P.idx+1); } }
+  // 실패해도 알아서 다시 들어간다. 이걸 사람에게 및어놓으면
+  // 제한시간 한 번 놓치는 살시 생산이 멈춘다 — 자동 채굴 게임이
+  // 자동이 아니게 된다. 시뮬레이션에서 실제로 12행성에서
+  // 25분간 진행률 46%, 클레딧 54.5K 에 얼어붙었다.
+  if(autoRetry>0){ autoRetry-=dt; if(autoRetry<=0){ autoRetry=0; go(P.idx); } }
+
+  for(let k=parts.length-1;k>=0;k--){
+    const p=parts[k]; p.l-=dt; p.x+=p.vx*dt; p.y+=p.vy*dt; p.vx*=0.9; p.vy*=0.9;
+    if(p.l<=0) parts.splice(k,1);
+  }
+  for(let k=shots.length-1;k>=0;k--){ shots[k].l-=dt; if(shots[k].l<=0) shots.splice(k,1); }
+  for(let k=pops.length-1;k>=0;k--){ pops[k].l-=dt; pops[k].y-=dt*26; if(pops[k].l<=0) pops.splice(k,1); }
+
+  saveT-=dt; if(saveT<=0){ saveT=4; save(); }
+  uiT-=dt; if(uiT<=0){ uiT=0.25; drawUI(); }
+}
+
+function draw(){
+  ctx.clearRect(0,0,VW,VH);
+
+  // 바뀐 칸만 뒷판에 다시 칠한다
+  if(dirty.length){
+    for(let k=0;k<dirty.length;k++) paintCell(dirty[k]);
+    dirty.length=0;
+  }
+  ctx.drawImage(layer, ox, oy, P.cols*cell, P.rows*cell);
+
+  // 탄
+  for(const s of shots){
+    ctx.strokeStyle=s.c; ctx.globalAlpha=Math.max(0,Math.min(1,s.l*7));
+    ctx.lineWidth=s.w; ctx.beginPath(); ctx.moveTo(s.x,s.y); ctx.lineTo(s.tx,s.ty); ctx.stroke();
+  }
+  ctx.globalAlpha=1;
+
+  // 톱날
+  if(S.slots.indexOf('saw')>=0){
+    const r=cell*3.4;
+    ctx.strokeStyle='rgba(120,255,220,.55)'; ctx.lineWidth=1.5;
+    ctx.beginPath(); ctx.arc(ship.x+Math.cos(sawA)*r, ship.y+Math.sin(sawA)*r, cell*1.3, 0, 6.3); ctx.stroke();
+  }
+
+  // 배
+  ctx.save(); ctx.translate(ship.x,ship.y); ctx.rotate(ship.a);
+  ctx.strokeStyle='#ff5df0'; ctx.lineWidth=1.6; ctx.beginPath();
+  const s=Math.max(5,cell*1.0);
+  ctx.moveTo(s,0); ctx.lineTo(-s*0.7,s*0.65); ctx.lineTo(-s*0.3,0); ctx.lineTo(-s*0.7,-s*0.65);
+  ctx.closePath(); ctx.stroke(); ctx.restore();
+
+  // 파편
+  for(const p of parts){
+    ctx.fillStyle=p.c; ctx.globalAlpha=Math.max(0,p.l*2.2);
+    ctx.fillRect(p.x-1.4,p.y-1.4,2.8,2.8);
+  }
+  ctx.globalAlpha=1;
+
+  // 떠오르는 글자
+  ctx.font='bold 11px ui-monospace,monospace'; ctx.textAlign='center';
+  for(const p of pops){
+    ctx.fillStyle=p.c; ctx.globalAlpha=Math.max(0,Math.min(1,p.l));
+    ctx.fillText(p.v,p.x,p.y);
+  }
+  ctx.globalAlpha=1; ctx.textAlign='left';
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   13. UI
+   ═══════════════════════════════════════════════════════════════ */
+let uiT=0;
+const $=id=>document.getElementById(id);
+function toast(t){
+  const el=$('toast'); el.textContent=t; el.classList.add('on');
+  clearTimeout(el._t); el._t=setTimeout(()=>el.classList.remove('on'), 3200);
+}
+
+function drawUI(){
+  $('cr').textContent = fmt(S.cr)+' CR';
+  let dps=0; for(const id of S.slots) if(id) dps += wDmg(id)*affOf(id);
+  $('crs').textContent = '파괴력 '+fmt(dps)+'/s';
+  if(!P) return;
+  $('pname').textContent = P.def.n;
+  $('prog').textContent = fmt(P.total-P.left)+' / '+fmt(P.total);
+  $('goal').textContent = cleared?'✔ 완료':failed?'✖ 실패':goalText();
+
+  // 이 행성에 잘 듣는 무기를 대놓고 보여준다. 레벨 디자인이 보여야 의미가 있다.
+  const aff=P.def.aff||{}; const ks=Object.keys(aff);
+  $('affin').innerHTML = ks.length
+    ? '이 지형에 강함<br>'+ks.map(k=>'<b>'+WBY[k].name+' ×'+aff[k].toFixed(1)+'</b>').join('<br>')
+    : '';
+
+  drawMini();
+  drawSlots();
+  drawList();
+  $('aNext').textContent = cleared ? '다음 행성 ▶' : '다음 행성';
+  $('aNext').classList.toggle('hot', cleared);
+}
+
+function drawMini(){
+  if(!P) return;
+  mctx.clearRect(0,0,54,54);
+  const sx=50/P.cols, sy=50/P.rows, s=Math.min(sx,sy);
+  const dx=(54-P.cols*s)/2, dy=(54-P.rows*s)/2;
+  for(let y=0;y<P.rows;y++) for(let x=0;x<P.cols;x++){
+    const t=P.type[y*P.cols+x]; if(t===EMPTY) continue;
+    mctx.fillStyle = t===GOLD?'#ffc552' : t===BOOM?'#ff6a3d' : t===ARMOR?'#7d8aa8'
+                   : t===CORE?'#c77dff' : '#3b6bb5';
+    mctx.fillRect(dx+x*s, dy+y*s, Math.max(1,s), Math.max(1,s));
+  }
+}
+
+function drawSlots(){
+  const el=$('slots'); const n=slotCount();
+  let h='';
+  for(let k=0;k<BAL.slotsMax;k++){
+    if(k>=n){ h+='<div class="slot lock">🔒</div>'; continue; }
+    const id=S.slots[k];
+    if(!id){ h+='<div class="slot" data-s="'+k+'">+</div>'; continue; }
+    const w=WBY[id];
+    h+='<div class="slot on" data-s="'+k+'">'+w.ic+'<div class="lv">'+(S.lv[id]||0)+'</div></div>';
+  }
+  el.innerHTML=h;
+}
+
+function drawList(){
+  const el=$('wlist');
+  let h='';
+  for(const w of WEAPONS){
+    const owned = S.own.indexOf(w.id)>=0;
+    const lv = S.lv[w.id]||0;
+    const a = affOf(w.id);
+    const eq = S.slots.indexOf(w.id)>=0;
+    if(!owned){
+      const c = wUnlockCost(w.id);
+      const can = S.cr>=c;
+      h+='<div class="w"><div class="wi">'+w.ic+'</div><div class="wm">'
+       + '<div class="wn">'+w.name+' <span style="color:var(--dim);font-weight:400">잠김</span></div>'
+       + '<div class="wd">'+w.desc+'</div></div>'
+       + '<button class="wb '+(can?'lk':'no')+'" data-u="'+w.id+'">해제<br>'+fmt(c)+' CR</button></div>';
+      continue;
+    }
+    const c = wCost(w.id);
+    const can = S.cr>=c;
+    const d = wDmg(w.id)*a;
+    h+='<div class="w'+(a>1?' aff':'')+'">'
+     + '<div class="wbar" style="width:'+Math.min(100,(S.cr/c*100))+'%"></div>'
+     + '<div class="wi">'+w.ic+'</div><div class="wm">'
+     + '<div class="wn">'+w.name+' <span style="color:var(--dim);font-weight:400">Lv.'+lv+'</span>'
+     + (a>1?'<span class="tag">×'+a.toFixed(1)+'</span>':'')
+     + (eq?'<span class="tag" style="color:var(--gold);border-color:#4a3a1c">장착</span>':'')
+     + '</div><div class="wd">파괴력 '+fmt(d)+'/s</div></div>'
+     + '<button class="wb '+(can?'':'no')+'" data-b="'+w.id+'">강화 +1<br>'+fmt(c)+' CR</button></div>';
+  }
+  el.innerHTML=h;
+}
+
+/* 클릭 처리 — 목록을 다시 그려도 살아남게 위임으로 받는다. */
+$('wlist').addEventListener('click', e=>{
+  const bu=e.target.closest('[data-u]'), bb=e.target.closest('[data-b]');
+  if(bu){
+    const id=bu.getAttribute('data-u'), c=wUnlockCost(id);
+    if(S.cr<c){ toast('크레딧이 '+fmt(c-S.cr)+' 모자라다'); return; }
+    S.cr-=c; S.own.push(id); S.lv[id]=1;
+    const k=S.slots.indexOf(null);
+    if(k>=0 && k<slotCount()) S.slots[k]=id;
+    save(); drawUI(); toast(WBY[id].name+' 해제');
+  } else if(bb){
+    const id=bb.getAttribute('data-b'), c=wCost(id);
+    if(S.cr<c){ toast('크레딧이 '+fmt(c-S.cr)+' 모자라다'); return; }
+    S.cr-=c; S.lv[id]=(S.lv[id]||0)+1; save(); drawUI();
+  }
+});
+
+/* 슬롯 — 누르면 장착할 무기를 고른다. */
+let pickSlot=-1;
+$('slots').addEventListener('click', e=>{
+  const s=e.target.closest('[data-s]'); if(!s) return;
+  pickSlot = +s.getAttribute('data-s');
+  const own=S.own;
+  let h='<div class="card"><p>'+(pickSlot+1)+'번 슬롯에 넣을 무기를 고른다. 슬롯은 환생으로 늘린다.</p></div>';
+  for(const id of own){
+    const w=WBY[id], a=affOf(id);
+    h+='<div class="pl" data-pick="'+id+'"><div class="m"><div class="n">'+w.ic+' '+w.name
+     + (a>1?' <span style="color:var(--ok)">×'+a.toFixed(1)+'</span>':'')+'</div>'
+     + '<div class="g">Lv.'+(S.lv[id]||0)+' · 파괴력 '+fmt(wDmg(id)*a)+'/s</div></div></div>';
+  }
+  h+='<div class="pl" data-pick=""><div class="m"><div class="n">비우기</div></div></div>';
+  openOv('슬롯 '+(pickSlot+1), h);
+});
+
+/* ═══════════════════════════════════════════════════════════════
+   14. 겹쳐 뜨는 창
+   ═══════════════════════════════════════════════════════════════ */
+function openOv(title, html){
+  $('ovt').textContent=title; $('ovb').innerHTML=html; $('ov').classList.add('on');
+}
+function closeOv(){ $('ov').classList.remove('on'); pickSlot=-1; }
+$('ovx').onclick=closeOv;
+
+$('ovb').addEventListener('click', e=>{
+  const pk=e.target.closest('[data-pick]');
+  if(pk && pickSlot>=0){
+    const id=pk.getAttribute('data-pick');
+    if(id){
+      const was=S.slots.indexOf(id);
+      if(was>=0) S.slots[was]=null;
+    }
+    S.slots[pickSlot]= id||null;
+    save(); closeOv(); drawUI(); return;
+  }
+  const pl=e.target.closest('[data-go]');
+  if(pl){ const i=+pl.getAttribute('data-go'); closeOv(); go(i); return; }
+  const pk2=e.target.closest('[data-perk]');
+  if(pk2){ buyPerk(pk2.getAttribute('data-perk')); return; }
+  if(e.target.closest('#doPrestige')){ doPrestige(); return; }
+});
+
+/* 행성 목록 */
+$('bMenu').onclick=()=>{
+  let h='<div class="card"><p>아직 못 깬 행성도 들어갈 수 있다. 막히면 무기를 키우고 다시 온다.</p></div>';
+  const max = Math.max(S.best+2, 12);
+  for(let i=0;i<max;i++){
+    const d=planetDef(i);
+    const done=S.cleared[i];
+    h+='<div class="pl'+(done?' done':'')+'" data-go="'+i+'">'
+     + '<canvas width="38" height="38" data-th="'+i+'"></canvas>'
+     + '<div class="m"><div class="n">'+(i+1)+'. '+d.n+(done?' ✔':'')+'</div>'
+     + '<div class="g">'+d.sub+'</div>'
+     + '<div class="g" style="color:var(--gold)">'+goalLabel(d.goal)+'</div></div></div>';
+  }
+  openOv('행성', h);
+  // 미리보기 그림. 모양이 보여야 "뭐가 다른지"를 고르는 재미가 생긴다.
+  document.querySelectorAll('[data-th]').forEach(c=>{
+    const i=+c.getAttribute('data-th');
+    const p=buildPlanet(i), g=c.getContext('2d');
+    const s=Math.min(34/p.cols,34/p.rows), dx=(38-p.cols*s)/2, dy=(38-p.rows*s)/2;
+    for(let y=0;y<p.rows;y++) for(let x=0;x<p.cols;x++){
+      const t=p.type[y*p.cols+x]; if(t===EMPTY) continue;
+      g.fillStyle = t===GOLD?'#ffc552':t===BOOM?'#ff6a3d':t===ARMOR?'#7d8aa8':t===CORE?'#c77dff':'#3b6bb5';
+      g.fillRect(dx+x*s,dy+y*s,Math.max(1,s),Math.max(1,s));
+    }
+  });
+};
+function goalLabel(g){
+  if(g.t==='clear') return '목표 · 전부 캐기';
+  if(g.t==='core')  return '목표 · 코어 파괴'+(g.sec?' ('+g.sec+'초)':'');
+  if(g.t==='timed') return '목표 · '+g.sec+'초 안에 '+Math.round(g.pct*100)+'%';
+  if(g.t==='chain') return '목표 · 연쇄 '+g.n+'회';
+  return '';
+}
+
+/* 환생 */
+// 이번 판에서 얼마나 깊이 내려갔는가만 보상한다. 전역 최고기록으로 계산하면
+// 환생 버튼을 연타해서 ⊕를 무한히 만들 수 있다.
+function ppGain(){
+  // 지금까지 깬 행성 깊이가 보상이다. 크레딧으로 계산하면 숫자가 터진다.
+  const d = S.runBest||0;
+  if(d<2) return 0;
+  return Math.floor(Math.pow(d,1.55));
+}
+const PERKS=[
+  {k:'slot', n:'무기 슬롯 +1', d:'동시에 쓰는 무기를 하나 더. 최대 6개.',
+   c:l=>Math.ceil(40*Math.pow(3.1,l)), max:()=>BAL.slotsMax-BAL.slotsStart,
+   v:l=>BAL.slotsStart+l+'개'},
+  {k:'dmg',  n:'전체 피해 +22%', d:'모든 무기에 곱으로 붙는다.',
+   c:l=>Math.ceil(8*Math.pow(1.55,l)), max:()=>99, v:l=>'×'+(1+l*0.22).toFixed(2)},
+  {k:'cr',   n:'블록당 크레딧 +30%', d:'캐는 모든 블록에 곱으로 붙는다.',
+   c:l=>Math.ceil(10*Math.pow(1.6,l)), max:()=>99, v:l=>'×'+(1+l*0.30).toFixed(2)},
+  {k:'off',  n:'자리 비움 +30분', d:'게임을 꺼둔 동안 인정되는 시간이 늘어난다.',
+   c:l=>Math.ceil(12*Math.pow(1.7,l)), max:()=>12, v:l=>offlineH().toFixed(1)+'시간'}
+];
+$('bPrs').onclick=$('aPrs').onclick=()=>{
+  const gain=ppGain();
+  let h='<div class="card"><h4>환생하면</h4>'
+   + '<p><b style="color:var(--warn)">잃는다</b> — 크레딧, 무기 레벨, 해제한 무기, 행성 진행도<br>'
+   + '<b style="color:var(--ok)">남는다</b> — 환생 포인트(⊕), 아래 영구 강화, 최고 기록</p>'
+   + '<button class="big'+(gain<1?' off':'')+'" id="doPrestige">환생하고 ⊕'+gain+' 받기</button></div>'
+   + '<div class="card"><p>보유 ⊕'+S.pp+' · 이번 판 '+(S.runBest||0)+'행성 · 전역 최고 '+(S.best||0)+'행성 · 환생 '+S.runs+'회</p></div>';
+  for(const p of PERKS){
+    const l=S.perk[p.k]||0, mx=p.max(), c=p.c(l), full=l>=mx;
+    h+='<div class="card"><h4>'+p.n+' <span style="color:var(--dim)">'+p.v(l)+'</span></h4>'
+     + '<p>'+p.d+'</p><div class="row"><div style="flex:1;font-size:10.5px;color:var(--dim)">Lv.'+l+(full?' (최대)':'')+'</div>'
+     + '<button class="wb '+(full?'no':(S.pp>=c?'':'no'))+'" data-perk="'+p.k+'">'
+     + (full?'최대':'강화<br>⊕'+c)+'</button></div></div>';
+  }
+  openOv('환생', h);
+};
+function buyPerk(k){
+  const p=PERKS.find(x=>x.k===k); if(!p) return;
+  const l=S.perk[k]||0;
+  if(l>=p.max()){ toast('이미 최대다'); return; }
+  const c=p.c(l);
+  if(S.pp<c){ toast('⊕ '+(c-S.pp)+' 모자라다'); return; }
+  S.pp-=c; S.perk[k]=l+1;
+  if(k==='slot'){ while(S.slots.length<BAL.slotsMax) S.slots.push(null); }
+  save(); $('bPrs').onclick(); drawUI();
+  toast(p.n+' → Lv.'+(l+1));
+}
+function doPrestige(){
+  const gain=ppGain();
+  if(gain<1){ toast('아직 환생할 만큼 안 갔다. 더 깊이 내려가라'); return; }
+  S.pp += gain; S.runs++;
+  S.cr=0; S.lv={drill:1}; S.own=['drill'];
+  S.slots=new Array(BAL.slotsMax).fill(null); S.slots[0]='drill';
+  S.cleared={}; S.planet=0; S.runBest=0;
+  save(); closeOv(); go(0);
+  toast('환생 완료 — ⊕'+gain+' 획득. 영구 강화는 그대로다');
+}
+
+/* 도움말 */
+$('bHelp').onclick=()=>{
+  openOv('어떻게 하나', `
+<div class="card"><h4>너는 안 쏜다</h4><p>배는 혼자 <b>가장 가까운 블록</b>을 캔다. 네가 하는 건 하나 — 어떤 무기를 키우고 어떤 걸 슬롯에 넣을지 고르는 것.</p></div>
+<div class="card"><h4>그래서 지형이 전부다</h4><p>배가 가장 가까운 걸 치기 때문에 <b>행성 모양이 곧 속도</b>다.<br>
+· 고리 → 배가 테두리를 돈다. <b>회전톱</b><br>
+· 흩어진 섬 → 이동에 시간을 쓴다. <b>산탄</b><br>
+· 성긴 격자 → 한 줄로 꿰면 쓸린다. <b>관통레이저</b><br>
+· 빽빽한 덩어리 → <b>연쇄</b><br>
+화면 오른쪽 위에 그 행성에 강한 무기가 써 있다.</p></div>
+<div class="card"><h4>블록</h4><p>
+<span style="color:#4a7fd4">■</span> 일반<br>
+<span style="color:var(--gold)">■</span> 금 — 크레딧 12배<br>
+<span style="color:var(--boom)">■</span> 폭발 — 깨지면 둘레를 즉사시킨다. <b>줄로 묻혀 있어서 한 방이 수십 칸을 날린다.</b> 박격포로 노려라<br>
+<span style="color:var(--armor)">■</span> 장갑 — 9배 단단하다<br>
+<span style="color:var(--core)">■</span> 코어 — 목표인 행성이 있다</p></div>
+<div class="card"><h4>막히면 환생</h4><p>크레딧과 무기를 전부 버리고 ⊕를 받는다. ⊕로 사는 강화는 영원히 남는다. 다음 판은 훨씬 빠르다.</p></div>
+<div class="card"><h4>자리를 비워도</h4><p>최대 `+offlineH().toFixed(1)+`시간까지 캐 둔다. 단 <b>활동 중의 `+Math.round(BAL.offlineRate*100)+`%</b>만 인정된다 — 꺼두는 게 이득인 게임은 게임이 아니다.</p></div>`);
+};
+
+/* 다시 / 다음 */
+$('aRetry').onclick=()=>go(P.idx);
+$('aNext').onclick=()=>go(P.idx+1);
+
+/* ═══════════════════════════════════════════════════════════════
+   15. 행성 입장
+   ═══════════════════════════════════════════════════════════════ */
+function go(i){
+  if(i<0) i=0;
+  P = buildPlanet(i);
+  S.planet=i;
+  cleared=false; failed=false; runCR=0; bestChain=0; lastChain=0; autoNext=0; autoRetry=0;
+  cool={}; shots=[]; parts=[]; pops=[]; dirty=[];
+  const g=P.def.goal;
+  goalTimer = g.sec || (g.t==='timed'?g.sec:0) || 0;
+  resize();
+  if(!layer) layout();
+  ship.x = ox + P.cols*cell*0.5;
+  ship.y = oy - cell*2;
+  ship.vx=0; ship.vy=0;
+  save(); drawUI();
+  toast('🪐 '+P.def.n+'\n'+P.def.sub+'\n목표 · '+goalLabel(g).replace('목표 · ',''));
+}
+
+/* 자리 비움 정산 */
+function offline(){
+  if(!S.t) return;
+  const sec = Math.min(offlineH()*3600, (Date.now()-S.t)/1000);
+  if(sec < 120) return;
+  let dps=0; for(const id of S.slots) if(id) dps += wDmg(id);
+  if(dps<=0) return;
+  const hpAvg = BAL.hpBase*Math.pow(BAL.hpGrow,S.planet);
+  const blocks = Math.floor(sec * dps * BAL.offlineRate / Math.max(1,hpAvg));
+  if(blocks<1) return;
+  const got = blocks * BAL.crBase*Math.pow(BAL.crGrow,S.planet)*perkCr();
+  S.cr += got;
+  setTimeout(()=>toast('자리를 비운 '+Math.round(sec/60)+'분 동안\n블록 '+fmt(blocks)+'개 → '+fmt(got)+' CR\n(활동 중의 '+Math.round(BAL.offlineRate*100)+'%)'), 700);
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   16. 시작
+   ═══════════════════════════════════════════════════════════════ */
+window.addEventListener('resize', ()=>{ resize(); drawUI(); });
+if(!S.slots || S.slots.length<BAL.slotsMax){
+  const s=new Array(BAL.slotsMax).fill(null);
+  (S.slots||[]).forEach((v,i)=>{ if(i<BAL.slotsMax) s[i]=v; });
+  if(s.indexOf('drill')<0) s[0]='drill';
+  S.slots=s;
+}
+offline();
+resize();
+go(S.planet||0);
+requestAnimationFrame(frame);
+
+// 테스트에서 안을 들여다볼 수 있게 열어둔다.
+window.CB={ get P(){return P}, get S(){return S}, BAL, WEAPONS, buildPlanet, fmt, go, hit,
+            wDmg, wCost, planetDef, nearest, fire, rngOf };
+</script>
+</body>
+</html>
