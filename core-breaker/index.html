@@ -67,7 +67,7 @@ body{display:flex;flex-direction:column;overflow:hidden}
   padding:6px 7px;margin-bottom:5px;background:#0a0d16;position:relative;overflow:hidden}
 .w.aff{border-color:#2d5e52}
 .wbar{position:absolute;left:0;top:0;bottom:0;background:#122a3f;width:0;z-index:0}
-.w>*{position:relative;z-index:1}
+.w>:not(.wbar){position:relative;z-index:1}
 .wi{flex:0 0 auto;width:28px;height:28px;border:1px solid var(--line);border-radius:6px;
   display:flex;align-items:center;justify-content:center;font-size:14px}
 .wm{flex:1 1 auto;min-width:0}
