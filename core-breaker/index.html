@@ -897,6 +897,7 @@ const stage=document.getElementById('stage');
 let VW=0, VH=0, DPR=1, cell=8, ox=0, oy=0;
 let layer=null, lctx=null;   // 블록만 그려두는 뒷판. 매 프레임 3천 칸을 다시 그리면 폰이 죽는다.
 let dirty=[];                // 이번 프레임에 바뀐 칸만 다시 칠한다.
+let dseen=new Uint32Array(0), dtick=0;   // 프레임 안 중복 거르기 — `draw()` 가 쓴다
 
 let P=null;        // 현재 행성
 let ship={x:0,y:0,vx:0,vy:0,a:0};
@@ -923,11 +924,13 @@ function layout(){
   cell = Math.max(2, Math.floor(Math.min(VW/P.cols, VH/P.rows)));
   ox = Math.floor((VW - cell*P.cols)/2);
   oy = Math.floor((VH - cell*P.rows)/2);
+  rimOn = cell >= RIM_MIN_CELL;
+  /* 뒷판은 왼쪽·위로 RIM_PAD 만큼 크다 — 0열·0행 칸의 바깥 윤곽이 앉을 자리다(아래 「파인 경계 윤곽선」). */
   layer = document.createElement('canvas');
-  layer.width = Math.max(1,Math.round(P.cols*cell*DPR));
-  layer.height= Math.max(1,Math.round(P.rows*cell*DPR));
+  layer.width = Math.max(1,Math.round((P.cols*cell+RIM_PAD)*DPR));
+  layer.height= Math.max(1,Math.round((P.rows*cell+RIM_PAD)*DPR));
   lctx = layer.getContext('2d');
-  lctx.setTransform(DPR,0,0,DPR,0,0);
+  lctx.setTransform(DPR,0,0,DPR,RIM_PAD*DPR,RIM_PAD*DPR);
   lctx.imageSmoothingEnabled=false;
   buildStamps();
   repaintAll();
@@ -1109,22 +1112,71 @@ function crackStage(r){
   if(stampTier===2) return r>CRACK_AT[0] ? 0 : r>CRACK_AT[1] ? 1 : r>CRACK_AT[2] ? 2 : 3;
   return r>CRACK_AT[1] ? 0 : 1;
 }
+/* ─── 파인 경계 윤곽선 — 규칙집 2.1 표 마지막 행 (2026-12-14) ─────────────────────────────────
+ * 「칸 경계를 따르는 1px, `--accent` 계열, 발광 없음.」 단계표를 다 넣고도 첫 행성이 **「파란 덩어리」**로
+ * 남았다 — 일반 블록은 민판이라 칸 **안**에서는 더 가를 게 없다. 남은 수는 칸 **밖**이다.
+ *
+ * 🔑 **무엇을 두르나: 남은 덩어리의 실루엣.** 블록 칸과 빈 칸(파였든 원래 비었든 격자 밖이든)이 맞닿는 변에만
+ *   긋는다. 블록끼리 맞닿은 안쪽 경계는 **안 긋는다** — 거기는 이미 1px 어두운 간격이 칸을 가르고 있고,
+ *   그걸 밝은 선으로 메우면 모눈종이가 돼서 덩어리가 아니라 **그물**이 보인다(찍어서 비교하고 버렸다).
+ * 🔑 **어디에 긋나: 간격 화소.** 칸은 `cell-1` 만 칠하고 오른쪽·아래 1px 을 비워 둔다. 윤곽은 **그 빈 줄**에만
+ *   앉는다 ⇒ 블록 몸통을 한 화소도 안 덮는다(종류·체력·균열 신호 그대로). 왼쪽·위 변은 **이웃 칸의** 간격 줄이다.
+ *   ⇒ 칸 (x,y) 가 책임지는 건 **자기 오른쪽 줄 · 아래 줄 · 그 모서리 한 점**뿐이다(둘 중 하나만 블록이면 긋는다).
+ *   0열·0행의 왼쪽·위 바깥 줄만 예외로 뒷판 여백(`RIM_PAD`)에 그 칸이 직접 긋는다.
+ * 🔑 **간격이 없으면 안 긋는다.** `cell ≤ 4` 는 칸이 꽉 차서 윤곽이 앉을 빈 줄이 없다 — 억지로 그으면 3px 칸의
+ *   1/3 을 덮는다. 320 화면의 4px·3px 행성은 윤곽 없이 간다(단계표가 작은 칸에서 규칙을 줄이는 것과 같은 처방).
+ * 🔑 **색: `--accent` 는 이 게임에 없다.** 그 역할(장착·진행·상성)을 여기서는 `--ok` 민트가 맡고 있어 그 계열로 간다.
+ *   `#3fd0a8` — 휘도 0.4900(상한 0.5253 의 93%, 금 본체 0.6180 의 79%). 색상 163° 는 블록 다섯(14·40·217·219·274°)
+ *   어디에도 없어 종류로 안 읽힌다. `--ok` 원색 `#4ef0c0` 은 0.6775 로 **금보다 밝아서** 못 쓴다.
+ *   불투명 채움 · `source-over` · 정수 화소 사각형뿐이라 **합성 뒤 화소 = 이 색 그대로**다(DPR 1·2 에서. 번짐·가산 없음).
+ * 🔑 **값은 체력을 안 탄다.** 블록 알파는 체력이지만 윤곽은 **형태**다 — 빈사 칸 옆에서도 같은 밝기로 선다.
+ * 🔑 **무효화: 칸이 깨지면 그 칸 + 왼쪽 · 위 · 왼쪽위** 세 이웃의 줄이 바뀐다(위 책임 분담에서 바로 나온다).
+ *   `hit()` 이 그 셋을 `dirty` 에 같이 넣고, `draw()` 가 한 프레임 안의 중복을 걸러 칸당 한 번만 칠한다.
+ *   체력만 깎인 타격은 이웃을 안 건드린다. 안쪽 칸은 이웃 셋을 읽기만 하고 **그리기 호출이 0** 늘어난다. */
+const RIM_COLOR = '#3fd0a8';
+const RIM_PAD = 1;                              // 뒷판 왼쪽·위 여백(px). 0열·0행의 바깥 윤곽 자리
+const RIM_MIN_CELL = 5;                         // 이 아래는 간격이 없다(`cell>4` 에서만 1px 을 비운다)
+let rimOn = false;
+function rimCell(x, y, a){                      // a = 이 칸이 블록인가
+  const C=P.cols, T=P.type, i=y*C+x, X=x*cell, Y=y*cell, g=cell-1;
+  const inR = x+1<C, inB = y+1<P.rows;
+  const sr = inR && T[i+1]!==EMPTY, sb = inB && T[i+C]!==EMPTY;
+  const r = sr!==a, b = sb!==a;
+  if(r || b){
+    lctx.fillStyle = RIM_COLOR;
+    if(r) lctx.fillRect(X+g, Y, 1, cell);                  // 오른쪽 줄(모서리 점 포함)
+    if(b) lctx.fillRect(X, Y+g, r ? g : cell, 1);          // 아래 줄
+  } else if((inR && inB && T[i+C+1]!==EMPTY) !== a){       // 대각 이웃만 다르다 → 모서리 한 점(꺾이는 자리가 안 끊기게)
+    lctx.fillStyle = RIM_COLOR; lctx.fillRect(X+g, Y+g, 1, 1);
+  }
+  if(x===0){                                               // 격자 왼쪽 바깥 줄
+    if(a){ lctx.fillStyle = RIM_COLOR; lctx.fillRect(-1, y===0 ? -1 : Y, 1, y===0 ? cell+1 : cell); }
+    else if(sb){ lctx.fillStyle = RIM_COLOR; lctx.fillRect(-1, Y+g, 1, 1); }
+  }
+  if(y===0){                                               // 격자 위쪽 바깥 줄
+    if(a){ lctx.fillStyle = RIM_COLOR; lctx.fillRect(X, -1, cell, 1); }
+    else if(sr){ lctx.fillStyle = RIM_COLOR; lctx.fillRect(X+g, -1, 1, 1); }
+  }
+}
 function paintCell(i){
   const x=i%P.cols, y=(i-x)/P.cols, t=P.type[i];
-  lctx.clearRect(x*cell, y*cell, cell, cell);
-  if(t===EMPTY) return;
-  if(!stamp){                                   // cell ≤ 5: 단색 채움만(단계표 맨 아랫줄). 옛 경로 그대로다
-    lctx.fillStyle=blockPaint(i);
-    lctx.fillRect(x*cell, y*cell, cell-(cell>4?1:0), cell-(cell>4?1:0));
-    return;
+  const mx = x===0 ? RIM_PAD : 0, my = y===0 ? RIM_PAD : 0;        // 가장자리 칸은 바깥 여백 줄까지 자기 것이다
+  lctx.clearRect(x*cell-mx, y*cell-my, cell+mx, cell+my);
+  if(t!==EMPTY){
+    if(!stamp){                                 // cell ≤ 5: 단색 채움만(단계표 맨 아랫줄). 옛 경로 그대로다
+      lctx.fillStyle=blockPaint(i);
+      lctx.fillRect(x*cell, y*cell, cell-(cell>4?1:0), cell-(cell>4?1:0));
+    } else {
+      const r = P.hp[i]/P.hp0[i];
+      let h = Math.imul(x, 374761393) + Math.imul(y, 668265263) | 0;   // 자리 해시 — 줄무늬·대각 무늬가 안 생기게
+      h = Math.imul(h ^ (h>>>13), 1274126177);
+      const col = crackStage(r)*STAMP_VARS + ((h>>>16) & 3);
+      lctx.globalAlpha = palOf(t).a(r<0.18 ? 0.18 : r);     // ← 체력. `blockPaint()` 와 같은 식이다
+      lctx.drawImage(stamp, col*stampT, (t-1)*stampT, stampU, stampU, x*cell, y*cell, cell, cell);
+      lctx.globalAlpha = 1;
+    }
   }
-  const r = P.hp[i]/P.hp0[i];
-  let h = Math.imul(x, 374761393) + Math.imul(y, 668265263) | 0;   // 자리 해시 — 줄무늬·대각 무늬가 안 생기게
-  h = Math.imul(h ^ (h>>>13), 1274126177);
-  const col = crackStage(r)*STAMP_VARS + ((h>>>16) & 3);
-  lctx.globalAlpha = palOf(t).a(r<0.18 ? 0.18 : r);     // ← 체력. `blockPaint()` 와 같은 식이다
-  lctx.drawImage(stamp, col*stampT, (t-1)*stampT, stampU, stampU, x*cell, y*cell, cell, cell);
-  lctx.globalAlpha = 1;
+  if(rimOn) rimCell(x, y, t!==EMPTY);
 }
 /* 구운 도장의 휘도를 **직접 읽어** 낸다 — 사다리 검증용(도구·테스트가 부른다). 균열 없는 도장만 본다.
  * mean = 칸 안(간격 제외) 평균 · peak = 제일 밝은 화소. 빈 화소(금 모따기)는 바탕 `--bg` 로 친다. */
@@ -1145,8 +1197,9 @@ function stampStats(){
   return out;
 }
 function repaintAll(){
-  lctx.clearRect(0,0,P.cols*cell,P.rows*cell);
-  for(let i=0;i<P.type.length;i++) if(P.type[i]!==EMPTY) paintCell(i);
+  lctx.clearRect(-RIM_PAD,-RIM_PAD,P.cols*cell+RIM_PAD,P.rows*cell+RIM_PAD);
+  /* 윤곽이 켜져 있으면 **빈 칸도** 돈다 — 블록 왼쪽·위에 붙은 빈 칸이 그 변의 줄을 들고 있다 */
+  for(let i=0;i<P.type.length;i++) if(rimOn || P.type[i]!==EMPTY) paintCell(i);
 }
 
 /* ═══════════════════════════════════════════════════════════════
@@ -1168,6 +1221,11 @@ function hit(i, dmg, depth){
 
   // 깨졌다
   P.type[i]=EMPTY; P.left--; dirty.push(i);
+  if(rimOn){                                    // 실루엣이 바뀌었다 — 이 칸에 맞닿은 줄을 들고 있는 세 이웃도 다시 칠한다(그리기 전용, 판정과 무관)
+    const C=P.cols, x=i%C;
+    if(x>0) dirty.push(i-1);
+    if(i>=C){ dirty.push(i-C); if(x>0) dirty.push(i-C-1); }
+  }
   let got = crPerBlock() * (t===GOLD?BAL.goldCr : t===CORE?40 : t===ARMOR?2.5 : 1);
   S.cr += got; runCR += got;
   let n = 1;
@@ -1480,10 +1538,18 @@ function draw(){
 
   // 바뀐 칸만 뒷판에 다시 칠한다
   if(dirty.length){
-    for(let k=0;k<dirty.length;k++) paintCell(dirty[k]);
+    /* 한 프레임에 같은 칸이 여러 번 들어온다(여러 무기가 같은 칸을 치고, 깨진 칸의 이웃이 겹친다) — 칸당 한 번만 칠한다.
+     * 칠하는 건 **지금 상태**라 몇 번을 칠해도 결과가 같다. */
+    if(dseen.length < P.type.length) dseen = new Uint32Array(P.type.length);
+    dtick++;
+    for(let k=0;k<dirty.length;k++){
+      const i=dirty[k];
+      if(dseen[i]===dtick) continue;
+      dseen[i]=dtick; paintCell(i);
+    }
     dirty.length=0;
   }
-  ctx.drawImage(layer, ox, oy, P.cols*cell, P.rows*cell);
+  ctx.drawImage(layer, ox-RIM_PAD, oy-RIM_PAD, P.cols*cell+RIM_PAD, P.rows*cell+RIM_PAD);
 
   // 탄
   for(const s of shots){
@@ -2138,6 +2204,7 @@ window.CB={ get P(){return P}, get S(){return S}, get ship(){return ship}, BAL, 
             drawShipSprite, NOSE_MAP, noseOf,
             BOARD_TAIL, BOARD_BELL, BOARD_BODY, BOARD_NOSE, BOARD_NECK, BOARD_CAN, BOARD_CORE, shipPoly,
             stampStats, crackStage, paintCell, repaintAll, get stampTier(){return stampTier},
+            RIM_COLOR, RIM_PAD, RIM_MIN_CELL, get rimOn(){return rimOn}, get cell(){return cell},
             FRAME_MAT, FRAME_FALLBACK, frameMat,
             get cardT(){return cardT} };
 </script>
