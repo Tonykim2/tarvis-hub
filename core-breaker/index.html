@@ -376,6 +376,29 @@ function rngOf(seed){
 }
 
 /* ═══════════════════════════════════════════════════════════════
+   구역(zone) — 행성 번호대로 세 세계가 갈린다
+   사양: art/drafts/world-fx-motion-20261215.md 1절 · 경계 근거: docs/skills-zones.md 1절
+   ═══════════════════════════════════════════════════════════════ */
+/* 🔑 **저장본에 안 넣는다.** 행성 번호에서 계산한다 — 쓰기 경로를 만들면 저장본과 화면이 어긋날 수 있고,
+ *   어긋나면 「지금 어느 세계인가」를 두 곳이 서로 다르게 말한다. 읽기 전용 파생값으로 둔다(아디 사양 1절).
+ * 🔑 **경계를 지어내지 않았다.** 구역 0→1 은 `PLANETS` 가 손으로 끝나고 `planetDef()` 절차생성이 시작되는
+ *   **이미 코드에 있던 경계**(행성 13)다. 구역 2·3 경계는 `pace.cjs` 가 60분에서 멈춰 **실측이 아니다** —
+ *   구역 1과 같은 폭(7개)으로 잡은 **추정**이고, `docs/skills-zones.md` 6절에 그렇게 적혀 있다.
+ * ⚠️ 아트 쪽 요구는 하나뿐이다: **한 구역이 최소 20~30분**. 그보다 짧으면 문법을 익히기 전에 바뀌어
+ *   세 세계가 「스킨 돌려막기」로 읽힌다. 경계를 당길 땐 `pace.cjs` 로 다시 재고 당긴다.
+ * ⚠️ `P.idx` 는 **0부터**다(행성 1 = idx 0). 아래 경계는 전부 idx 기준이라 사람이 부르는 번호보다 1 작다. */
+const ZONE_AT = [12, 19, 26];            // idx 경계: 0~11=구역0 · 12~18=1 · 19~25=2 · 26~=3 (= 행성 13·20·27)
+function zoneOf(idx){
+  const i = (typeof idx === 'number' && idx >= 0) ? idx : 0;
+  let z = 0;
+  for(const b of ZONE_AT) if(i >= b) z++;
+  return z;
+}
+/* 지금 구역. `P` 가 아직 없으면 0 — 부팅 중에도 안 터진다. */
+let W = 0;
+function zoneSync(){ W = P ? zoneOf(P.idx) : 0; return W; }
+
+/* ═══════════════════════════════════════════════════════════════
    5. 행성 만들기 — 정의 → 실제 격자
    ═══════════════════════════════════════════════════════════════ */
 const EMPTY=0, ROCK=1, GOLD=2, BOOM=3, ARMOR=4, CORE=5;
@@ -894,7 +917,11 @@ function buildPlanet(idx){
           : base;
     total++;
   }
-  return { def:d, cols:C, rows:R, type, hp, hp0:hp.slice(), total, left:total, idx };
+  /* `seized` = **이번 판에 깬 칸의 옛 종류**. 깨진 칸은 `type` 이 EMPTY 로 덮여서 무엇이었는지가 사라진다.
+   * 스킬 3 「일괄 결재」(구역 3)가 승리 뒤 **금·코어·장갑이었던 자리**만 골라 거둬가므로 그 자리가 필요하다.
+   * ⚠️ **저장본에 안 들어간다** — `06-save.js` 는 `S` 만 저장하고 격자는 복귀 때 `go()` 가 새로 만든다(실측).
+   *    판 안에서만 사는 값이라 넣을 필요가 없다. 넣으면 저장본만 커지고 두 곳이 어긋날 자리가 생긴다. */
+  return { def:d, cols:C, rows:R, type, hp, hp0:hp.slice(), seized:new Uint8Array(C*R), total, left:total, idx };
 }
 
 /* ═══════════════════════════════════════════════════════════════
@@ -1306,6 +1333,7 @@ function hit(i, dmg, depth){
 
   // 깨졌다
   P.type[i]=EMPTY; P.left--; dirty.push(i);
+  if(P.seized) P.seized[i]=t;                   // 깬 자리의 **옛 종류**를 남긴다 — 스킬 3(압류)이 금·코어·장갑이었던 자리만 거둬간다. 없으면 빈 칸에 도장 찍기가 된다
   if(rimOn){                                    // 실루엣이 바뀌었다 — 이 칸에 맞닿은 줄을 들고 있는 세 이웃도 다시 칠한다(그리기 전용, 판정과 무관)
     const C=P.cols, x=i%C;
     if(x>0) dirty.push(i-1);
@@ -1543,6 +1571,112 @@ function fire(id, dmg){
 }
 
 /* ═══════════════════════════════════════════════════════════════
+   구역 스킬 (사양 docs/skills-zones.md) — 전역 W(구역 0~3)는 01-balance.js 가 선언한다.
+   여기서는 읽기만 한다 — 다시 선언하면 중복 선언으로 터진다.
+   ═══════════════════════════════════════════════════════════════ */
+function zoneNow(){ return typeof W==='number' ? W : 0; }
+
+/* 전체 화력. 14-ui.js 의 DPS 표시와 같은 식(wDmg*affOf, 발사 간격 미적용 — '초당'이라 rate 를 안 곱한다). */
+function totalDPS(){
+  let d=0;
+  for(const id of S.slots) if(id) d += wDmg(id)*affOf(id);
+  return d;
+}
+
+/* ─── 스킬 1 「봉인 해제」(구역 1) — 코어 셀이 그 행성에서 처음 깨지는 순간, 행성당 1회.
+ *   checkGoal('core') 와 같은 자리에서, done/win() 판정보다 먼저 돈다 — 그래서 win() 의 토스트가
+ *   읽는 runCR 에는 이 보너스가 이미 포함돼 있다(토스트를 따로 미룰 필요가 없다. 7절 확인2 대응). ───*/
+let sealedPlanet = -1;
+/* 🔑 행성에 들어갈 때마다 리셋한다 — `go()` 가 부른다(14-ui.js).
+ *   ⚠️ `sealedPlanet===P.idx` 만으로 막으면 **실패 후 재도전**(`go(P.idx)`, 같은 번호)에서
+ *   스킬이 영영 안 켜진다. 사양은 「행성 전환 시 플래그 리셋」이므로 들어올 때마다 푼다.
+ *   스킬3의 훑기 상태도 같이 푼다 — 훑는 중에 행성이 바뀌면 남은 열이 다음 행성을 때린다. */
+function skillsResetPlanet(){ sealedPlanet = -1; skill3Col = -1; skill3T = 0; seizedCR = 0; winToastPending = false; }
+function trySkill1(){
+  if(!P || zoneNow()!==1 || sealedPlanet===P.idx) return;
+  sealedPlanet = P.idx;
+  const sealDmg = totalDPS()*0.4;
+  if(sealDmg<=0) return;
+  for(let i=0;i<P.type.length;i++) if(P.type[i]!==EMPTY) hit(i, sealDmg, 0);
+}
+
+/* ─── 스킬 2 「경련」(구역 2) — 남은 블록 ≤20% 부터 0.5초 활성/1.5초 비활성 반복, 활성 중 피해 ×2.0.
+ *   fire() 를 감싸 fireAll() 이 넘기는 dmg 에 배수를 건다 — hit()·11-weapons.js 는 그대로 둔다. ───*/
+let dmgMul = 1, pulseClock = 0;
+const _fireRaw = fire;
+fire = function(id, dmg){ return _fireRaw(id, dmg*dmgMul); };
+function updateSkill2(dt){
+  if(!P || zoneNow()!==2 || P.total<=0 || (P.left/P.total) > 0.20){ dmgMul=1; pulseClock=0; return; }
+  pulseClock += dt;
+  if(pulseClock >= 2.0) pulseClock -= 2.0;
+  dmgMul = (pulseClock < 0.5) ? 2.0 : 1.0;
+}
+
+/* ─── 스킬 3 「일괄 결재」(구역 3) — 압류 집행관은 **마무리가 아니라 회수**가 본업이다.
+ *
+ *   🔴 처음 설계(잔여체력 ≤15% 칸을 끝낸다)는 **버렸다.** `clear` 목표 행성은 '남은 칸 0'이어야
+ *      승리라서 승리 순간 '거의 깨진 칸'이 존재할 수 없다 ⇒ 효과가 0 이었다.
+ *      실측: 절차 생성은 GOALS 6칸 중 3칸(50%), **수제 12개는 8개(66.7%)가 clear** — 플레이어가
+ *      배우는 앞쪽이 더 나쁘다. 고장난 건 '언제'가 아니라 '무엇을'이라 **대상을 바꿨다**
+ *      (아디 판정 D, art/orders/2026-12-15-core-breaker-스킬3-발동시점.md).
+ *
+ *   새 조건: win() 직후, **이번 판에 내가 깬 칸 중 금·코어·장갑이었던 자리**를 좌→우로 훑으며
+ *   도장을 찍고 자리마다 CR 을 추가로 걷는다. 주어가 모든 행성에서 1 이상이다 — 승리했다면 깬 칸은 반드시 있다.
+ *   일반 블록은 대상이 아니다: 전부 걷으면 「압류」가 아니라 「청소」이고 수천 칸이 된다.
+ *
+ *   ⚠️ 3초 창을 넘길 것 같으면 칸 수를 줄이지 말고 **한 프레임에 여러 열을 동시에 찍는다**.
+ *      「찍는다」 문법에는 보간이 없으므로 동시 찍기가 문법 위반이 아니다. 아래 while 이 그 역할을 한다.
+ *      최대 폭 62칸 / 80칸초 ≈ 0.78초라 지금은 여유가 있다.
+ *
+ *   🔑 **조각은 안 걷는다 — CR 만 걷는다(사양에서 벗어난 곳, 의도적).** 아디 사양은 'CR·조각'이었는데
+ *      조각 경제는 지금 **쓸 데가 도색 60조각뿐이라 약 70분이면 살 게 없어진다**(프레임 제외 여파, 토니 판정 대기).
+ *      거기에 공급을 더 얹으면 바닥이 더 빨리 온다. 압류는 '자산을 돈으로 바꾸는 것'이라 CR 이 설명과도 맞는다.
+ *      조각 경제 판정이 나면 그때 같이 본다. ───*/
+const SKILL3_ON = true;
+const SKILL3_SPEED = 80;         // 칸(열)/초 — 좌→우 훑는 속도. 연출 예산 0.8초의 근거
+const SEIZE_RATE = 0.35;         // 그 자리가 원래 낸 CR 의 몇 배를 더 걷나
+const SKILL3_THRESH = 0.15;      // (옛 설계의 문턱 — 지금 경로에서는 안 쓴다. 되돌릴 때를 위해 남겨둔다)
+let skill3Col = -1, skill3T = 0, seizedCR = 0;
+
+/* 압류 대상 = 금·코어·장갑이었던 자리. 일반 블록(ROCK)·폭발(BOOM)은 자산이 아니다. */
+function seizeValue(t){
+  if(t===GOLD) return crPerBlock()*BAL.goldCr*SEIZE_RATE;
+  if(t===CORE) return crPerBlock()*40*SEIZE_RATE;
+  if(t===ARMOR) return crPerBlock()*2.5*SEIZE_RATE;
+  return 0;
+}
+function seizableCount(){
+  if(!P || !P.seized) return 0;
+  let n=0;
+  for(let i=0;i<P.seized.length;i++) if(seizeValue(P.seized[i])>0) n++;
+  return n;
+}
+function skill3Start(){
+  if(!SKILL3_ON || !P || zoneNow()!==3) return false;
+  if(seizableCount()<=0) return false;          // 걷을 자리가 없으면 아예 안 켠다 — 연출만 도는 걸 막는다
+  skill3Col = 0; skill3T = 0; seizedCR = 0;
+  return true;
+}
+function skill3Step(dt){
+  if(skill3Col<0 || !P) return;
+  skill3T += dt;
+  const target = Math.floor(skill3T*SKILL3_SPEED);
+  while(skill3Col<=target && skill3Col<P.cols){
+    for(let y=0;y<P.rows;y++){
+      const i=y*P.cols+skill3Col, t=P.seized[i];
+      const got = seizeValue(t);
+      if(got>0){
+        P.seized[i]=EMPTY;                      // 같은 자리를 두 번 걷지 않는다
+        S.cr += got; runCR += got; seizedCR += got;
+        pops.push({x:gx(i),y:gy(i),v:'+'+fmt(got),c:palOf(t).burst,l:1});
+      }
+    }
+    skill3Col++;
+  }
+  if(skill3Col>=P.cols){ skill3Col=-1; flushWinToast(); }   // 장부는 압류가 끝나야 확정된다
+}
+
+/* ═══════════════════════════════════════════════════════════════
    11. 목표 판정
    ═══════════════════════════════════════════════════════════════ */
 function goalText(){
@@ -1555,6 +1689,7 @@ function goalText(){
 }
 function checkGoal(reason){
   if(cleared||failed) return;
+  if(reason==='core') trySkill1();
   const g=P.def.goal;
   let done=false;
   if(g.t==='clear') done = P.left<=0;
@@ -1567,12 +1702,29 @@ function checkGoal(reason){
 function win(){
   if(cleared) return;
   cleared=true;
+  const seizing = skill3Start();
   S.cleared[P.idx]=1;
   if(P.idx+1 > S.best) S.best = P.idx+1;
   if(P.idx+1 > (S.runBest||0)) S.runBest = P.idx+1;
   save();
-  toast('🪐 '+P.def.n+' 완료 — '+fmt(runCR)+' CR 획득\n3초 뒤 다음 행성으로');
+  /* 🔴 **압류가 돌 때는 토스트를 미룬다.** 스킬 3은 효과가 전부 수익이라,
+   * 여기서 확정 숫자를 박으면 **박는 그 순간 이미 틀린 값**이 된다 — 프레임·등급 때
+   * 두 번 터진 「화면이 사실과 다른 걸 말한다」와 같은 자리다.
+   * 압류는 약 0.78초면 끝나 3초 창 안에 들어오고, 「장부는 결재가 끝나야 확정된다」는
+   * 세계 설명과도 맞는다(아디 추천). 스킬1은 win() **앞**에서 돌아 이미 runCR 에 들어있다. */
+  winToastPending = true;
+  if(!seizing) flushWinToast();
   autoNext = 3;
+  drawUI();
+}
+/* 한 번만 뜨고, 뜨는 순간의 runCR 을 읽는다. */
+let winToastPending = false;
+function flushWinToast(){
+  if(!winToastPending || !P) return;
+  winToastPending = false;
+  toast('🪐 '+P.def.n+' 완료 — '+fmt(runCR)+' CR 획득'
+        + (seizedCR>0 ? '\n⚑ 압류 회수 +'+fmt(seizedCR)+' CR' : '')
+        + '\n3초 뒤 다음 행성으로');
   drawUI();
 }
 function lose(){
@@ -1621,6 +1773,7 @@ function step(dt){
   }
   ship.x+=ship.vx*dt; ship.y+=ship.vy*dt;
 
+  updateSkill2(dt);
   if(!cleared && !failed){
     fireAll(dt);
     const g=P.def.goal;
@@ -1632,6 +1785,7 @@ function step(dt){
     }
     checkGoal();
   }
+  skill3Step(dt);
 
   if(autoNext>0){ autoNext-=dt; if(autoNext<=0){ autoNext=0; go(P.idx+1); } }
   // 실패해도 알아서 다시 들어간다. 이걸 사람에게 및어놓으면
@@ -1660,7 +1814,10 @@ function step(dt){
  * `fxStat` 는 **마지막 프레임에 실제로 그린 것**을 적는다(검사·계측용): prims = 그리기 호출 수,
  *   muzzle = 레이저 발사원이 칠한 범위(CSS px, 없으면 null), charge = 충전 표시 중인 줄·단계(없으면 null). */
 let fxU=1, fxG=1;
-const fxStat = { prims:0, muzzle:null, charge:null };
+/* `fireSeq`·`sawStamp`·`_prevSawA` 는 프레임마다 리셋하지 않는다 — 발사 누적 횟수(세계 문법 A 「돈다」)와
+ * 회전톱 「찍는다」 도장의 0.10초 굳음은 이전 프레임 값을 기억해야 하는 상태다. `zone` 은 이번 프레임에
+ * 실제로 쓴 구역(tier 0 이면 0으로 강제)을 적는다 — `art/drafts/world-fx-motion-20261215.md` 4절. */
+const fxStat = { prims:0, muzzle:null, charge:null, zone:0, fireSeq:{}, sawStamp:null };
 function fxR(x,y,w,h){ if(w>0&&h>0){ ctx.fillRect(x,y,w,h); fxStat.prims++; } }
 const fxX = i => ox + (i%P.cols)*cell, fxY = i => oy + Math.floor(i/P.cols)*cell;
 function fxDot(i){ const d=Math.max(1,Math.round(cell*0.3)), o=Math.floor((fxG-d)/2); fxR(fxX(i)+o, fxY(i)+o, d, d); }
@@ -1674,6 +1831,45 @@ function fxElbow(x0,y0,x1,y1){                 // 직각으로 한 번 꺾이는
   ctx.moveTo(x0,y0);
   if(Math.abs(x1-x0)>=Math.abs(y1-y0)) ctx.lineTo(x1,y0); else ctx.lineTo(x0,y1);
   ctx.lineTo(x1,y1);
+}
+/* ─── 세계 문법 — 구역(zone) 0~3 마다 「돈다 A · 숨쉰다 B · 찍는다 C」 (`world-fx-motion-20261215` 2·3·4절) ──────────
+ * 색·수명·명중 판정은 그대로다. 바뀌는 건 draw() 안의 **모양**뿐이다. `amp` 는 tier1(칸 6~9px)일 때 0.5,
+ * tier2(≥10px)일 때 1 — 진폭을 절반으로 당긴다. `fxAmp(x,amp)` 는 x 를 1 쪽으로 당긴다(amp=1 이면 그대로). */
+function fxAmp(x, amp){ return 1 + (x-1)*amp; }
+function fxSofP(p){ return p<0.35 ? 1.00-1.14*p : 0.60+0.61*(p-0.35); }   // 2절 B — 먼저 수축, 그다음 팽창
+function fxSeqOf(s){                            // 발사 누적 횟수 — 탄 하나는 정지, 연타가 돈다(2절 A)
+  if(s._fxSeq===undefined){ const fs=fxStat.fireSeq; s._fxSeq = (fs[s.k]=(fs[s.k]||0)+1); }
+  return s._fxSeq;
+}
+function fxRotSq(cx,cy,side,angDeg){            // 중심에서 회전하는 칸 안 각인(2절 A)
+  if(side<=0) return;
+  ctx.save(); ctx.translate(cx,cy); ctx.rotate(angDeg*Math.PI/180);
+  ctx.fillRect(-side/2,-side/2,side,side); fxStat.prims++;
+  ctx.restore();
+}
+function fxCornersRot(cx,cy,half,u,a,angDeg){   // 회전하는 ㄱ자 귀퉁이 4개, 스트로크 1회(2절 A 산탄)
+  if(half<=0||a<=0) return;
+  ctx.save(); ctx.translate(cx,cy); ctx.rotate(angDeg*Math.PI/180);
+  ctx.lineWidth=Math.max(1,u); ctx.beginPath();
+  for(const sx of [-1,1]) for(const sy of [-1,1]){
+    const px=sx*half, py=sy*half;
+    ctx.moveTo(px-sx*a, py); ctx.lineTo(px, py); ctx.lineTo(px, py-sy*a);
+  }
+  ctx.stroke(); fxStat.prims++;
+  ctx.restore();
+}
+function fxFrameSweep(x,y,w,h,u,frac){          // 둘레가 시계방향으로 ∝frac 만 켜진다(2절 A 연쇄)
+  if(frac<=0) return;
+  const total = 2*(w-u)+2*(h-u);
+  let L = Math.max(0, Math.min(total, frac*total)), seg;
+  seg=Math.min(L,w); fxR(x,y,seg,u); L-=seg; if(L<=0) return;
+  seg=Math.min(L,h-u); fxR(x+w-u,y+u,u,seg); L-=seg; if(L<=0) return;
+  seg=Math.min(L,w-u); fxR(x+w-u-seg,y+h-u,seg,u); L-=seg; if(L<=0) return;
+  seg=Math.min(L,h-2*u); if(seg>0) fxR(x,y+h-u-seg,u,seg);
+}
+function fxRing(cx,cy,r,u){                     // 원진 — 반지름이 음수면 그냥 안 그린다(렌더 검사가 반지름 음수를 던진다)
+  if(r<=0) return;
+  ctx.lineWidth=Math.max(1,u); ctx.beginPath(); ctx.arc(cx,cy,r,0,Math.PI*2); ctx.stroke(); fxStat.prims++;
 }
 /* ─── 레이저 발사원 — 「화면 밖 왼쪽에서 쐈다」 (2026-12-14 토니) ──────────────────────────────────
  * 레이저는 원래 배에서 안 나간다 — 블록이 제일 많은 줄을 **격자 왼쪽 끝에서** 친다. 기구는 있었고 보여주는 게 없었다.
@@ -1702,55 +1898,207 @@ function drawFx(){
   fxMW = ox-RIM_PAD-1; if(fxMW<LASER_MUZZLE_MIN) fxMW=0;
   ctx.globalAlpha=1; ctx.lineCap='butt'; ctx.lineJoin='miter';
 
+  /* 구역 문법 — `W` 는 01-balance.js 가 쓰는 전역이다, 여기선 읽기만 한다. tier 0(칸 6px 미만)은
+   * 4절 폴백으로 구역을 강제로 0 되돌린다 — 작아서 안 보이는 문법을 그릴 비용만 쓰지 않는다. */
+  const fxTier = cell>=10?2:cell>=6?1:0;
+  const rawZone = typeof W === 'number' ? W : 0;
+  const gz = fxTier===0 ? 0 : rawZone;
+  const amp = fxTier===1 ? 0.5 : 1;             // tier1 = 진폭 절반. C 는 영향 없음
+  fxStat.zone = gz;
+
   // 탄
   for(const s of shots){
     const p = 1 - Math.max(0,s.l)/s.L;
     if(s.k==='drill'){
-      /* 점선 팔 + 칸 한가운데 점. 대시가 표적 쪽으로 흐른다(나사산). 원점은 **지금** 배 위치 — 팔은 몸에 붙어 다닌다 */
-      const d=Math.max(2,Math.round(cell*0.3));
-      ctx.strokeStyle=FXC.drill; ctx.lineWidth=Math.max(1,cell*0.12);
-      ctx.setLineDash([d,d]); ctx.lineDashOffset=-p*4*d;
-      ctx.beginPath(); ctx.moveTo(ship.x,ship.y); ctx.lineTo(gx(s.i),gy(s.i)); ctx.stroke(); fxStat.prims++;
-      ctx.setLineDash([]); ctx.lineDashOffset=0;            // 안 돌리면 톱날·배 윤곽이 점선이 된다
-      ctx.fillStyle=FXC.drill; fxDot(s.i);
+      if(gz===0){
+        /* 점선 팔 + 칸 한가운데 점. 대시가 표적 쪽으로 흐른다(나사산). 원점은 **지금** 배 위치 — 팔은 몸에 붙어 다닌다 */
+        const d=Math.max(2,Math.round(cell*0.3));
+        ctx.strokeStyle=FXC.drill; ctx.lineWidth=Math.max(1,cell*0.12);
+        ctx.setLineDash([d,d]); ctx.lineDashOffset=-p*4*d;
+        ctx.beginPath(); ctx.moveTo(ship.x,ship.y); ctx.lineTo(gx(s.i),gy(s.i)); ctx.stroke(); fxStat.prims++;
+        ctx.setLineDash([]); ctx.lineDashOffset=0;            // 안 돌리면 톱날·배 윤곽이 점선이 된다
+        ctx.fillStyle=FXC.drill; fxDot(s.i);
+      } else if(gz===1){
+        /* A 돈다 — 원호 점선(표적이 하나뿐이라 허용) + 가운데 각인이 발사마다 60° 누적 회전. 탄 하나는 정지 */
+        const tx=gx(s.i), ty=gy(s.i), mx=(ship.x+tx)/2, my=(ship.y+ty)/2;
+        const dx=tx-ship.x, dy=ty-ship.y, len=Math.hypot(dx,dy)||1;
+        const side=Math.sign(Math.sin(fxSeqOf(s)))||1, bulge=amp*cell*0.6;
+        const cxp=mx-dy/len*bulge*side, cyp=my+dx/len*bulge*side;
+        const d=Math.max(2,Math.round(cell*0.3));
+        ctx.strokeStyle=FXC.drill; ctx.lineWidth=Math.max(1,cell*0.12);
+        ctx.setLineDash([d,d]); ctx.lineDashOffset=-p*4*d;
+        ctx.beginPath(); ctx.moveTo(ship.x,ship.y); ctx.quadraticCurveTo(cxp,cyp,tx,ty); ctx.stroke(); fxStat.prims++;
+        ctx.setLineDash([]); ctx.lineDashOffset=0;
+        const theta=(fxSeqOf(s)*60*amp)%360, side2=Math.min(g*0.70, Math.max(1,Math.round(cell*0.3)));
+        ctx.fillStyle=FXC.drill; fxRotSq(tx,ty,side2,theta);
+      } else if(gz===2){
+        /* B 숨쉰다 — 맥동하는 관(굵기 = u*(1+0.6*sin(pπ))) + 점이 s(p) 로 움츠렸다 팽창 */
+        const tx=gx(s.i), ty=gy(s.i);
+        ctx.strokeStyle=FXC.drill; ctx.setLineDash([]);
+        ctx.lineWidth=Math.max(1, u*fxAmp(1+0.6*Math.sin(p*Math.PI), amp));
+        ctx.beginPath(); ctx.moveTo(ship.x,ship.y); ctx.lineTo(tx,ty); ctx.stroke(); fxStat.prims++;
+        const sc=fxAmp(fxSofP(p), amp), d=Math.max(1,Math.round(cell*0.3*sc));
+        ctx.fillStyle=FXC.drill; fxR(Math.round(tx-d/2), Math.round(ty-d/2), d, d);
+      } else {
+        /* C 찍는다 — 고정 점선(흐름 정지) + 점이 처음부터 끝까지 같은 크기. 보간 없음, p>0.85 에 통째로 사라진다 */
+        if(p<=0.85){
+          const tx=gx(s.i), ty=gy(s.i), d=Math.max(2,Math.round(cell*0.3));
+          ctx.strokeStyle=FXC.drill; ctx.lineWidth=Math.max(1,cell*0.12);
+          ctx.setLineDash([d,d]); ctx.lineDashOffset=0;
+          ctx.beginPath(); ctx.moveTo(ship.x,ship.y); ctx.lineTo(tx,ty); ctx.stroke(); fxStat.prims++;
+          ctx.setLineDash([]);
+          ctx.fillStyle=FXC.drill; fxDot(s.i);
+        }
+      }
     } else if(s.k==='scatter'){
       /* 알갱이 셋이 벌어지며 날고(선 없음), 맞은 칸에만 귀퉁이가 **동시에** 찍힌다. 빗나간 알갱이는 자국이 없다 */
       ctx.fillStyle=FXC.scatter;
-      if(p<0.5){
-        const q=p/0.5, ps=Math.max(1,Math.round(cell*0.28));
-        for(const t of s.pts){
-          const dx=t.tx-s.x, dy=t.ty-s.y, d=Math.hypot(dx,dy)||1, x=s.x+dx*q, y=s.y+dy*q;
-          fxR(Math.round(x-ps/2), Math.round(y-ps/2), ps, ps);
-          if(ps>=2){ const t2=ps-1; fxR(Math.round(x-dx/d*ps-t2/2), Math.round(y-dy/d*ps-t2/2), t2, t2); }   // 꼬리는 사각형 하나까지 — 더 길면 궤적이 된다(2.3)
+      if(gz===0){
+        if(p<0.5){
+          const q=p/0.5, ps=Math.max(1,Math.round(cell*0.28));
+          for(const t of s.pts){
+            const dx=t.tx-s.x, dy=t.ty-s.y, d=Math.hypot(dx,dy)||1, x=s.x+dx*q, y=s.y+dy*q;
+            fxR(Math.round(x-ps/2), Math.round(y-ps/2), ps, ps);
+            if(ps>=2){ const t2=ps-1; fxR(Math.round(x-dx/d*ps-t2/2), Math.round(y-dy/d*ps-t2/2), t2, t2); }   // 꼬리는 사각형 하나까지 — 더 길면 궤적이 된다(2.3)
+          }
+        } else {
+          const a=Math.max(u+(g>=5?1:0), Math.round(cell*0.3));
+          for(const t of s.pts) if(t.i>=0) fxCorners(fxX(t.i), fxY(t.i), g, g, u, a);
+        }
+      } else if(gz===1){
+        /* A 돈다 — 알갱이가 나선으로 벌어진다 + 귀퉁이 4점이 변 중점→귀퉁이로 45° 회전 */
+        if(p<0.5){
+          const q=p/0.5, ps=Math.max(1,Math.round(cell*0.28));
+          const spin=150*amp*(1-q)*Math.PI/180, cosA=Math.cos(spin), sinA=Math.sin(spin);
+          for(const t of s.pts){
+            const dx0=t.tx-s.x, dy0=t.ty-s.y;
+            const dx=dx0*cosA-dy0*sinA, dy=dx0*sinA+dy0*cosA;
+            const d=Math.hypot(dx,dy)||1, x=s.x+dx*q, y=s.y+dy*q;
+            fxR(Math.round(x-ps/2), Math.round(y-ps/2), ps, ps);
+            if(ps>=2){ const t2=ps-1; fxR(Math.round(x-dx/d*ps-t2/2), Math.round(y-dy/d*ps-t2/2), t2, t2); }
+          }
+        } else {
+          ctx.strokeStyle=FXC.scatter;
+          const a=Math.max(u+(g>=5?1:0), Math.round(cell*0.3));
+          for(const t of s.pts) if(t.i>=0) fxCornersRot(fxX(t.i)+g/2, fxY(t.i)+g/2, g/2, u, a, 45*amp);
+        }
+      } else if(gz===2){
+        /* B 숨쉰다 — 알갱이가 포자처럼 커지며(1→3px) 난다 + 귀퉁이가 안쪽에 모였다 벌어진다 */
+        if(p<0.5){
+          const q=p/0.5, ps=Math.max(1,Math.round(1+2*q*amp));
+          for(const t of s.pts){
+            const dx=t.tx-s.x, dy=t.ty-s.y, x=s.x+dx*q, y=s.y+dy*q;
+            fxR(Math.round(x-ps/2), Math.round(y-ps/2), ps, ps);
+          }
+        } else {
+          const q2=Math.max(0,Math.min(1,(p-0.5)/0.5)), openness=1-(1-q2)*amp;
+          const aFull=Math.max(u+(g>=5?1:0), Math.round(cell*0.3)), a=Math.max(1,Math.round(aFull*openness));
+          for(const t of s.pts) if(t.i>=0) fxCorners(fxX(t.i), fxY(t.i), g, g, u, a);
         }
       } else {
-        const a=Math.max(u+(g>=5?1:0), Math.round(cell*0.3));
-        for(const t of s.pts) if(t.i>=0) fxCorners(fxX(t.i), fxY(t.i), g, g, u, a);
+        /* C 찍는다 — 비행 없음. 세 칸에 귀퉁이가 동시 즉시. 빗나간 것은 빈 칸에 빗금 1개 */
+        if(p<=0.85){
+          ctx.strokeStyle=FXC.scatter; ctx.lineWidth=u;
+          const a=Math.max(u+(g>=5?1:0), Math.round(cell*0.3));
+          for(const t of s.pts){
+            if(t.i>=0){ fxCorners(fxX(t.i), fxY(t.i), g, g, u, a); }
+            else {
+              const cxk=Math.floor((t.tx-ox)/cell), cyk=Math.floor((t.ty-oy)/cell);
+              const X=ox+cxk*cell, Y2=oy+cyk*cell;
+              ctx.beginPath(); ctx.moveTo(X+u, Y2+u); ctx.lineTo(X+g-u, Y2+g-u); ctx.stroke(); fxStat.prims++;
+            }
+          }
+        }
       }
     } else if(s.k==='chain'){
       /* 구간 k 는 p ∈ [0.23k, 0.23k+0.54) 동안만 산다 → 머리가 칸에서 칸으로 **차례로** 달린다. 직각 꺾임 = 격자를 타고 흐른다 */
       ctx.strokeStyle=FXC.chain; ctx.fillStyle=FXC.chain; ctx.lineWidth=u;
-      let px=s.x, py=s.y, prev=-1;
-      for(let k=0;k<s.cells.length;k++){
-        const i=s.cells[k], tx=gx(i), ty=gy(i), a=k*0.23;
-        if(p>=a && p<a+0.54){
-          if(i!==prev){ ctx.beginPath(); fxElbow(px,py,tx,ty); ctx.stroke(); fxStat.prims++; }   // 같은 칸 재타격이면 이음선 생략
-          fxFrame(fxX(i), fxY(i), g, g, u);
+      if(gz===3){
+        /* C 찍는다 — 세 홉 동시 전부, 차례 없음, 보간 없음 */
+        if(p<=0.85){
+          let px=s.x, py=s.y, prev=-1;
+          for(let k=0;k<s.cells.length;k++){
+            const i=s.cells[k], tx=gx(i), ty=gy(i);
+            if(i!==prev){ ctx.beginPath(); fxElbow(px,py,tx,ty); ctx.stroke(); fxStat.prims++; }
+            fxFrame(fxX(i), fxY(i), g, g, u);
+            px=tx; py=ty; prev=i;
+          }
         }
-        px=tx; py=ty; prev=i;
+      } else {
+        let px=s.x, py=s.y, prev=-1;
+        for(let k=0;k<s.cells.length;k++){
+          const i=s.cells[k], tx=gx(i), ty=gy(i), a=k*0.23;
+          if(p>=a && p<a+0.54){
+            const lp=Math.max(0,Math.min(1,(p-a)/0.54));
+            ctx.lineWidth = gz===2 ? Math.max(1, u*fxAmp(1+Math.sin(lp*Math.PI), amp)) : u;
+            if(i!==prev){ ctx.beginPath(); fxElbow(px,py,tx,ty); ctx.stroke(); fxStat.prims++; }   // 같은 칸 재타격이면 이음선 생략
+            if(gz===1){
+              /* A 돈다 — 원호 금지(판정 칸이 정해져 있다). 테두리가 시계방향으로 그려진다(둘레 ∝ p) */
+              fxFrameSweep(fxX(i), fxY(i), g, g, u, lp);
+            } else if(gz===2){
+              /* B 숨쉰다 — 마디마다 부풀었다 꺼진다(선 굵기는 위에서) + 테두리가 한 겹 수축 후 복귀 */
+              const shrink=Math.round(u*amp*Math.sin(lp*Math.PI)), gg=Math.max(1,g-2*shrink);
+              fxFrame(fxX(i)+shrink, fxY(i)+shrink, gg, gg, u);
+            } else {
+              fxFrame(fxX(i), fxY(i), g, g, u);
+            }
+          }
+          px=tx; py=ty; prev=i;
+        }
       }
     } else if(s.k==='mortar'){
       /* 휘는 선 한 번(66ms) + 맞은 칸이 **칸 모양 그대로** 켜진다(틈은 남는다) → 3×3 바깥 귀퉁이만 남는다. 빈 자리면 점 하나(불발) */
       const x=s.i%P.cols, y=(s.i-x)/P.cols, tx=gx(s.i), ty=gy(s.i);
       ctx.strokeStyle=FXC.mortar; ctx.fillStyle=FXC.mortar;
-      if(p<0.3){
-        const lift=Math.min(Math.hypot(tx-s.x,ty-s.y)*0.22, cell*5);
-        ctx.lineWidth=Math.max(1,cell*0.16);
-        ctx.beginPath(); ctx.moveTo(s.x,s.y); ctx.quadraticCurveTo((s.x+tx)/2,(s.y+ty)/2-lift,tx,ty); ctx.stroke(); fxStat.prims++;
-        if(s.live.length){ for(const c of s.live) fxFill(c); } else fxDot(s.i);
-      } else if(s.live.length){
-        const W=3*cell-(cell>4?1:0);
-        fxCorners(ox+(x-1)*cell, oy+(y-1)*cell, W, W, u, Math.max(u+1,Math.round(cell*0.6)));
+      if(gz===0){
+        if(p<0.3){
+          const lift=Math.min(Math.hypot(tx-s.x,ty-s.y)*0.22, cell*5);
+          ctx.lineWidth=Math.max(1,cell*0.16);
+          ctx.beginPath(); ctx.moveTo(s.x,s.y); ctx.quadraticCurveTo((s.x+tx)/2,(s.y+ty)/2-lift,tx,ty); ctx.stroke(); fxStat.prims++;
+          if(s.live.length){ for(const c of s.live) fxFill(c); } else fxDot(s.i);
+        } else if(s.live.length){
+          const W=3*cell-(cell>4?1:0);
+          fxCorners(ox+(x-1)*cell, oy+(y-1)*cell, W, W, u, Math.max(u+1,Math.round(cell*0.6)));
+        }
+      } else if(gz===1){
+        /* A 돈다 — 선이 낙하하는 원진 + 착탄 원진 반지름 ∝ p → 귀퉁이 */
+        if(p<0.3){
+          const q=p/0.3, fx0=s.x+(tx-s.x)*q, fy0=s.y+(ty-s.y)*q, r=Math.max(0.5, amp*cell*1.2*(1-q));
+          fxRing(fx0, fy0, r, u);
+          if(s.live.length){ for(const c of s.live) fxFill(c); } else fxDot(s.i);
+        } else {
+          const q2=(p-0.3)/0.7, r=Math.max(0.5, amp*cell*1.4*q2);
+          fxRing(tx, ty, r, u);
+          if(s.live.length){
+            const W=3*cell-(cell>4?1:0);
+            fxCorners(ox+(x-1)*cell, oy+(y-1)*cell, W, W, u, Math.max(u+1,Math.round(cell*0.6)));
+          }
+        }
+      } else if(gz===2){
+        /* B 숨쉰다 — 휘는 선 유지 + 3×3 이 함께 수축(p<0.4) 후 터짐 → 귀퉁이 */
+        if(p<0.4){
+          const lift=Math.min(Math.hypot(tx-s.x,ty-s.y)*0.22, cell*5);
+          ctx.lineWidth=Math.max(1,cell*0.16);
+          ctx.beginPath(); ctx.moveTo(s.x,s.y); ctx.quadraticCurveTo((s.x+tx)/2,(s.y+ty)/2-lift,tx,ty); ctx.stroke(); fxStat.prims++;
+          const q=p/0.4, scale=fxAmp(1-0.35*q, amp);
+          if(s.live.length){
+            for(const c of s.live){
+              const sz=Math.max(1,Math.round(g*scale));
+              fxR(Math.round(fxX(c)+(g-sz)/2), Math.round(fxY(c)+(g-sz)/2), sz, sz);
+            }
+          } else fxDot(s.i);
+        } else if(s.live.length){
+          const W=3*cell-(cell>4?1:0);
+          fxCorners(ox+(x-1)*cell, oy+(y-1)*cell, W, W, u, Math.max(u+1,Math.round(cell*0.6)));
+        }
+      } else {
+        /* C 찍는다 — 선 없음. 3×3 이 즉시 칸 모양 그대로 → 굳음 → 귀퉁이. 보간 없음, p>0.85 에 사라진다 */
+        if(p<0.15){
+          if(s.live.length){ for(const c of s.live) fxR(fxX(c)+1, fxY(c)+1, Math.max(1,g-2), Math.max(1,g-2)); } else fxDot(s.i);
+        } else if(p<0.85 && s.live.length){
+          const W=3*cell-(cell>4?1:0);
+          fxCorners(ox+(x-1)*cell, oy+(y-1)*cell, W, W, u, Math.max(u+1,Math.round(cell*0.6)));
+        }
       }
     } else if(s.k==='laser'){
       /* 그 줄의 블록만 칸 모양 그대로 켜지고(60ms), 위아래 레일이 왼쪽부터 칸 단위로 물러난다.
@@ -1759,11 +2107,29 @@ function drawFx(){
       const Y=oy+s.row*cell, n=s.hi-s.lo+1;
       const nOut = fxMW ? Math.ceil(fxMW/cell) : 0;         // 격자 밖 몸통의 길이(칸 단위) — 꼬리가 거기서부터 물러난다
       let t=-1;
-      if(p<0.3){ for(const x of s.live) fxR(ox+x*cell, Y, g, g); }
-      else t = Math.floor((nOut+n)*(p-0.3)/0.7);
-      const X0=ox+(s.lo+Math.max(0,t-nOut))*cell, X1=ox+(s.hi+1)*cell-(cell>4?1:0);
-      if(cell>4){ fxR(X0, Y-1, X1-X0, u); fxR(X0, Y+cell-u, X1-X0, u); }
-      else { fxR(X0, Y, X1-X0, 1); if(cell>=4) fxR(X0, Y+cell-1, X1-X0, 1); }
+      if(gz===3){
+        /* C 찍는다 — 레일 안 물러난다. 줄 전체가 한 번에 켜지고 그대로 굳는다 */
+        if(p<=0.85){
+          for(const x of s.live) fxR(ox+x*cell+1, Y+1, Math.max(1,g-2), Math.max(1,g-2));
+          const X0=ox+s.lo*cell, X1=ox+(s.hi+1)*cell-(cell>4?1:0);
+          if(cell>4){ fxR(X0, Y-1, X1-X0, u); fxR(X0, Y+cell-u, X1-X0, u); }
+          else { fxR(X0, Y, X1-X0, 1); if(cell>=4) fxR(X0, Y+cell-1, X1-X0, 1); }
+        }
+      } else {
+        if(p<0.3){
+          if(gz===1){
+            /* A 돈다 — 원호 금지(안 맞는 칸을 훑어 보인다). 맞은 칸의 각인이 왼쪽부터 60°씩 어긋나게 켜진다 */
+            s.live.forEach((x,idx)=>{
+              const side=Math.min(g*0.70, Math.max(1,Math.round(cell*0.5)));
+              fxRotSq(ox+x*cell+g/2, Y+g/2, side, idx*60*amp);
+            });
+          } else { for(const x of s.live) fxR(ox+x*cell, Y, g, g); }
+        } else t = Math.floor((nOut+n)*(p-0.3)/0.7);
+        const X0=ox+(s.lo+Math.max(0,t-nOut))*cell, X1=ox+(s.hi+1)*cell-(cell>4?1:0);
+        const ru = gz===2 ? Math.max(1, Math.round(u*fxAmp(fxSofP(p), amp))) : u;   // B 숨쉰다 — 레일 두께가 한 번 수축했다 늘어난다
+        if(cell>4){ fxR(X0, Y-1, X1-X0, ru); fxR(X0, Y+cell-ru, X1-X0, ru); }
+        else { fxR(X0, Y, X1-X0, 1); if(cell>=4) fxR(X0, Y+cell-1, X1-X0, 1); }
+      }
       if(fxMW){                                             // 격자 밖 — 여기엔 지킬 칸 경계가 없다
         const bt=cell>4?Y-1:Y, bh=cell>4?cell+1:cell;       // 빔이 차지하는 띠 = 레일 바깥선 사이
         if(t<0){                                            // 발사: 화면 끝에 잘린 섬광 + 격자까지 꽉 찬 몸통
@@ -1800,15 +2166,40 @@ function drawFx(){
     const r=cell*3.4, bx=ship.x+Math.cos(sawA)*r, by=ship.y+Math.sin(sawA)*r;
     const tier = cell>=10?2:cell>=6?1:0, N=[4,6,8][tier], Ro=cell*1.3, Ri=Ro*[0.55,0.70,0.76][tier];
     const bite = sawBite>0, phi=sawA*2.5, st=Math.PI*2/N;
+    const pulse = gz===2 ? 1+0.08*amp*Math.sin((sawA/9)*(Math.PI*2/0.8)) : 1;   // B 숨쉰다 — 상시 연출이라 연출 수명이 아니라 벽시계 시간(0.8초 주기)으로 맥동한다
+    const RoD=Ro*pulse, RiD=Ri*pulse;
     ctx.strokeStyle = bite?FXC.sawBite:FXC.sawIdle; ctx.lineWidth = bite?u+1:u;
     ctx.beginPath();
     for(let k=0;k<N;k++){                                   // 급하게 떨어지고 완만하게 올라오는 톱니 — 도는 방향이 읽힌다
       const a=phi+k*st, b=a+st*0.28;
-      const ax=bx+Math.cos(a)*Ro, ay=by+Math.sin(a)*Ro;
+      const ax=bx+Math.cos(a)*RoD, ay=by+Math.sin(a)*RoD;
       if(k===0) ctx.moveTo(ax,ay); else ctx.lineTo(ax,ay);
-      ctx.lineTo(bx+Math.cos(b)*Ri, by+Math.sin(b)*Ri);
+      ctx.lineTo(bx+Math.cos(b)*RiD, by+Math.sin(b)*RiD);
     }
     ctx.closePath(); ctx.stroke(); fxStat.prims++;
+
+    if(gz===1){
+      // A 돈다 — 고리 위에 룬 점 6개(무기 6종). 물고 있을 때 현재 방향(k=0)의 룬이 밝아진다
+      const RN=6, rr=Math.max(1,Math.round(cell*0.09));
+      for(let k=0;k<RN;k++){
+        const ra=phi+k*(Math.PI*2/RN), hot=bite&&k===0;
+        ctx.fillStyle = hot?FXC.sawBite:FXC.sawIdle;
+        fxR(Math.round(bx+Math.cos(ra)*Ro-rr/2), Math.round(by+Math.sin(ra)*Ro-rr/2), rr, rr);
+      }
+    } else if(gz===3){
+      // C 찍는다 — 공전은 그대로 두고, 문 칸에 도장 사각형이 찍혀 0.10초 굳는다(보간 없음)
+      const dtEst = fxStat._prevSawA!==undefined ? Math.max(0,(sawA-fxStat._prevSawA)/9) : 0;
+      fxStat._prevSawA = sawA;
+      const cxi=Math.floor((bx-ox)/cell), cyi=Math.floor((by-oy)/cell);
+      if(bite) fxStat.sawStamp = {cxi, cyi, life:0.10};
+      else if(fxStat.sawStamp){ fxStat.sawStamp.life -= dtEst; if(fxStat.sawStamp.life<=0) fxStat.sawStamp=null; }
+      const st2=fxStat.sawStamp;
+      if(st2 && st2.cxi>=0 && st2.cxi<P.cols && st2.cyi>=0 && st2.cyi<P.rows){
+        const sx=Math.max(1,Math.round(g*0.5)-2);
+        ctx.fillStyle=FXC.sawBite;
+        fxR(ox+st2.cxi*cell+Math.floor((g-sx)/2), oy+st2.cyi*cell+Math.floor((g-sx)/2), sx, sx);
+      }
+    }
   }
 }
 
@@ -2167,6 +2558,8 @@ function go(i){
   if(i<0) i=0;
   P = buildPlanet(i);
   S.planet=i;
+  zoneSync();             // 구역(W) 은 행성 번호에서 파생된다 — `P` 가 바뀜 바로 다음 줄에서 맞춘다(저장본에는 안 넣는다)
+  skillsResetPlanet();    // 구역 스킬 플래그 리셋 — 재도전도 go(P.idx) 라 번호만으로는 「새 행성」을 구분 못 한다
   cleared=false; failed=false; runCR=0; bestChain=0; lastChain=0; autoNext=0; autoRetry=0;
   cool={}; shots=[]; parts=[]; pops=[]; dirty=[]; sawBite=0;
   const g=P.def.goal;
@@ -2502,6 +2895,15 @@ window.CB={ get P(){return P}, get S(){return S}, get ship(){return ship}, BAL, 
             shopHtml, shopOpen, buyPart, buyGrade,
             SHIP_MAP, SHIP_PAL, CORE_COLOR, coreGlow, CORE_GROW, coreGrow, coreCells,
             GRADE_ART, gradeArt, gradeArtCells,
+            ZONE_AT, zoneOf, zoneSync, get W(){return W},
+            /* 구역 스킬 — `test/skills.cjs` 가 베끼지 못하게 여기서 내놓는다(위 주석과 같은 이유).
+             * `dmgMul` · `sealedPlanet` 은 턴마다 변하므로 반드시 getter 로 낸다 — 값으로 박으면 부팅 순간에 얼어붙는다. */
+            EMPTY, ROCK, GOLD, BOOM, ARMOR, CORE,   /* 타일 상수 — 검사가 5·0 같은 숫자를 박지 않게 */
+            totalDPS, skillsResetPlanet, SKILL3_ON, SKILL3_THRESH, SKILL3_SPEED,
+            SEIZE_RATE, seizeValue, seizableCount,
+            get dmgMul(){return dmgMul}, get sealedPlanet(){return sealedPlanet}, get skill3Col(){return skill3Col},
+            get seizedCR(){return seizedCR}, get winToastPending(){return winToastPending},
+            get runCR(){return runCR}, get cleared(){return cleared},  /* 토스트가 거짓말하는지 검사가 대조할 수 있게 */
             drawShipSprite, NOSE_MAP, noseOf,
             BOARD_TAIL, BOARD_BELL, BOARD_BODY, BOARD_NOSE, BOARD_NECK, BOARD_CAN, BOARD_CORE, shipPoly,
             stampStats, crackStage, paintCell, repaintAll, get stampTier(){return stampTier},
