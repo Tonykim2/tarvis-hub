@@ -2179,11 +2179,16 @@ function drawFx(){
     ctx.closePath(); ctx.stroke(); fxStat.prims++;
 
     if(gz===1){
-      // A 돈다 — 고리 위에 룬 점 6개(무기 6종). 물고 있을 때 현재 방향(k=0)의 룬이 밝아진다
+      // A 돈다 — 고리 위에 룬 점 6개. 도는 게 보이라고 찍는 점이지, 무엇을 가리키는 표시가 아니다(아래 주석)
       const RN=6, rr=Math.max(1,Math.round(cell*0.09));
       for(let k=0;k<RN;k++){
-        const ra=phi+k*(Math.PI*2/RN), hot=bite&&k===0;
-        ctx.fillStyle = hot?FXC.sawBite:FXC.sawIdle;
+        /* 🔴 「물 때 한 룬이 밝아진다」는 없앤다 (TG-08 판정 `2cd1630`) — 회전톱은 무기 하나인데
+         * 룬 여섯에 「무기 6종」을 얹어서 밝아지는 룬이 **아무것도 안 가리키고 있었다.**
+         * 안 가리키는 강조는 규칙집 1.1, 가리키게 만들어도 자동 발사라 할 행동이 없어 1.4 에 걸린다.
+         * 룬의 진짜 일은 **고리가 돌고 있음을 보이게 하는 것**이고(매끄러운 고리는 돌아도 안 돌아 보인다)
+         * 그건 위치만으로 된다. 물고 있는 건 고리 자체가 `bite` 색·두께로 이미 말한다. */
+        const ra=phi+k*(Math.PI*2/RN);
+        ctx.fillStyle = FXC.sawIdle;
         fxR(Math.round(bx+Math.cos(ra)*Ro-rr/2), Math.round(by+Math.sin(ra)*Ro-rr/2), rr, rr);
       }
     } else if(gz===3){
