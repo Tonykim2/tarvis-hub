@@ -403,19 +403,48 @@ const SHIP_MAP = [
   '....................'
 ];
 const SHIP_PAL = { f:'#c94bbd', fh:'#ef7ae0', c:'#0bcaaa', d:'#e05ccd', t:'#ff8ad6' };
+
+/* 노즈 6종 — `art/drafts/drill-noses.txt` (**앞 5행**, `ws:c96d574`). **장착 중 가장 높은 티어 하나**만 그린다.
+ * ⚠️ 「가장 센 하나」를 `wDmg`(레벨 반영)로 고르면 **면적이 줄어드는 전환이 생긴다**:
+ *    드릴 Lv98(557) > 회전톱 Lv8(474) 인 구간이 실제로 있어서 노즈가 20칸 → 12칸으로 작아진다.
+ *    그건 TG-08 단조 단언이 막으려던 바로 그 모양(「돈을 치르고 더 센 걸 얻었는데 작아진다」)이라
+ *    **티어 순서로 고른다.** 면적 12/14/18/20/22/26 이 티어 순이라 **구조적으로 안 줄어든다.**
+ *    ⇒ 표시 판정은 TG-08 몫이니 바꾸려면 거기서 정한다. */
+const NOSE_MAP = {
+  drill:  ['....................', '....................', '.........dd.........', '.........dd.........', '........dddd........'],
+  scatter:['....................', '....................', '......d..dd..d......', '......d..dd..d......', '.........dd.........'],
+  chain:  ['....................', '....................', '.......dd..dd.......', '.......dd..dd.......', '........dddd........'],
+  saw:    ['....................', '....................', '........dddd........', '.......dddddd.......', '........dddd........'],
+  mortar: ['....................', '........d..d........', '........d..d........', '.......dddddd.......', '.......dddddd.......'],
+  laser:  ['........dddd........', '........dddd........', '........dddd........', '........dddd........', '........dddd........']
+};
 /* 코어만 등급을 말한다 — 「레벨별」이 아니라 `S.grade` 3단이다(배에는 레벨이 없다). */
 const CORE_GLOW = ['#ff5df0', '#ff86f4', '#ff9cf5'];
 function coreGlow(){ return CORE_GLOW[Math.max(0, Math.min(2, (S.grade||1)-1))]; }
 
 /* 지도를 상자 크기에 맞춰 찍는다. 프레임 위쪽 모서리 한 줄만 하이라이트 — 빛은 위에서 온다. */
+/* 장착 중 티어가 가장 높은 무기. 아무것도 없으면 드릴. */
+function noseOf(){
+  let best = 'drill', bt = -1;
+  for(const id of S.slots){
+    if(!id || !NOSE_MAP[id]) continue;
+    const t = WBY[id] ? WBY[id].tier : -1;
+    if(t > bt){ bt = t; best = id; }
+  }
+  return best;
+}
 function drawShipSprite(g, box){
   const n = SHIP_MAP.length, px = box / n;
+  const nose = NOSE_MAP[noseOf()] || NOSE_MAP.drill;
   g.imageSmoothingEnabled = false;
   const topF = [];                       // 열마다 제일 위의 프레임 픽셀
   for(let x=0;x<n;x++){ topF[x] = -1;
     for(let y=0;y<n;y++) if(SHIP_MAP[y][x]==='f'){ topF[x]=y; break; } }
   for(let y=0;y<n;y++) for(let x=0;x<n;x++){
-    const ch = SHIP_MAP[y][x];
+    /* 앞 5행은 노즈가 선체를 덮는다 — 무기마다 그림이 달라지는 자리다.
+     * ⚠️ 7행 판은 박격포·레이저가 **캐노피 10칸 중 6칸**을 먹었다. 5행으로 다시 찍어 겹침 0이 됐다
+     * (`nose-fit.cjs` 6/6). 행수를 다시 늘리려면 그 도구를 먼저 돌려라. */
+    const ch = (y < nose.length && nose[y][x] === 'd') ? 'd' : SHIP_MAP[y][x];
     if(ch==='.') continue;
     g.fillStyle = ch==='o' ? coreGlow()
                 : (ch==='f' && y===topF[x]) ? SHIP_PAL.fh
@@ -1494,7 +1523,7 @@ window.CB={ get P(){return P}, get S(){return S}, get ship(){return ship}, BAL, 
             PERKS, ppGain, doPrestige, buyPerk,
             cardAffLine, affLineFor, cardNeedsSwap, cardNewBench, cardShow, cardHide, cardMaybe,
             sheetOpen, sheetEquip, sheetHtml,
-            SHIP_MAP, SHIP_PAL, CORE_GLOW, coreGlow, drawShipSprite,
+            SHIP_MAP, SHIP_PAL, CORE_GLOW, coreGlow, drawShipSprite, NOSE_MAP, noseOf,
             get cardT(){return cardT} };
 </script>
 </body>
