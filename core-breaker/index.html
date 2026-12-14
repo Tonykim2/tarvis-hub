@@ -444,19 +444,34 @@ const FRAME_FALLBACK = { hi:true, lo:false };   // = 평면. 공개본이 지금
 const PART_MAX = 3;
 function partTier(k){ const v = S.parts && S.parts[k]; return (typeof v === 'number' && v > 0) ? Math.min(PART_MAX, v) : 0; }
 function partCost(k){ return 20 * Math.pow(2, partTier(k)); }   // 20 / 40 / 80 — 같은 부위 다음 단계는 ×2 (TG-08 `ws:4011e5c`)
-function frameMat(){ return partTier('frame') >= 2 ? FRAME_MAT.metal : FRAME_FALLBACK; }
-/* 부위 9개와 **어느 등급이 그리는가**. 상점은 이 구분을 그대로 쓴다 — 새 게이트를 만들지 않는다(TG-08). */
+function frameMat(){ return partTier('frame') >= 1 ? FRAME_MAT.metal : FRAME_FALLBACK; }
+/* 부위 9개와 **어느 등급이 그리는가**. 상점은 이 구분을 그대로 쓴다 — 새 게이트를 만들지 않는다(TG-08).
+ * 🔴 **`art` 가 켜진 부위만 판다** (TG-08 검수 `59e0803`, 2026-12-14). 등급(`g`)으로만 거르면
+ *   **「안 보이는 물건을 판다」가 「단계」 축에서 그대로 되살아난다** — 실측으로 `S.parts` 를 읽는 곳은
+ *   `partTier()` 하나고 그게 먹이는 건 `frameMat()` 하나뿐이라, **드릴·캐노피·코어·추진기는 몇 단을
+ *   올려도 화면이 안 바뀐다.** 게이트를 부위 축에서 하나 막았더니 같은 고장이 단계 축으로 나왔다.
+ *   ⇒ 비트맵이 들어오는 순서대로 이 칸을 켜면 상점이 그만큼 늘어난다. **여기 말고 다른 데서 정하지 않는다.**
+ * 🔴 **`max` 는 「그림이 갈리는 단계 수」다 — 가격표가 아니라 그림이 정한다.**
+ *   프레임은 **모습이 둘**(평면 / 금속)이니 **살 것은 하나**다. 모습 N개 = 단계 N-1개 — 기본값도 한 모습을 쓰고 있기 때문이다.
+ *   ⚠️ 첫 판에는 `>=2` 에서 금속이라 **3단이 2단과 같은 그림**이었고(TG-08 검수 `59e0803`),
+ *     2단으로 줄이고 다시 찍었더니 **기본과 1단도 같은 그림**이었다(실측 `tmp/shop-ship/320-frame{0,1}.png`,
+ *     둘 다 `{hi:true,lo:false}`) — **첫 20조각이 헛돈이었다.** 같은 고장이 한 칸 아래에 또 있었던 것.
+ *   ⇒ 금속을 **1단으로 당기고 `max:1`**. 파는 건 20조각 하나고, 그 하나는 **반드시 보인다.**
+ *   가격 사다리 20/40/80 은 그대로다 — 모습이 셋 이상인 부위가 들어오면 `partCost()` 가 그대로 쓴다.
+ *   ⚠️ 되돌리기 쉬운 표시 판정이라 **추천안으로 진행했다.** 되돌리려면 `frameMat()` 의 `>=1` 과 `max:1` 두 자리다. */
 const PARTS = [
-  { k:'drill',    n:'드릴',   g:1, d:'끝단의 착암 날. 작아도 늘 보인다.' },
-  { k:'canopy',   n:'캐노피', g:1, d:'조종석 덮개.' },
-  { k:'core',     n:'코어',   g:1, d:'등급을 말하는 발광체.' },
-  { k:'frame',    n:'프레임', g:1, d:'본체 재질. 2단부터 금속으로 읽힌다.' },
-  { k:'thruster', n:'추진기', g:1, d:'뒤쪽 분사구.' },
-  { k:'wing',     n:'날개',   g:2, d:'양옥 지지면.' },
-  { k:'trim',     n:'트림',   g:2, d:'외장 띄.' },
-  { k:'claw',     n:'집게',   g:3, d:'전방 집게팔.' },
-  { k:'ring',     n:'고리',   g:3, d:'코어 둘레 고리.' }
+  { k:'drill',    n:'드릴',   g:1, art:false, d:'끝단의 착암 날. 작아도 늘 보인다.' },
+  { k:'canopy',   n:'캐노피', g:1, art:false, d:'조종석 덮개.' },
+  { k:'core',     n:'코어',   g:1, art:false, d:'등급을 말하는 발광체.' },
+  { k:'frame',    n:'프레임', g:1, art:true, max:1, d:'본체 재질. 올리면 아래 모서리에 어두운 띠가 생겨 금속으로 읽힌다.' },
+  { k:'thruster', n:'추진기', g:1, art:false, d:'뒤쪽 분사구.' },
+  { k:'wing',     n:'날개',   g:2, art:false, d:'양옥 지지면.' },
+  { k:'trim',     n:'트림',   g:2, art:false, d:'외장 띄.' },
+  { k:'claw',     n:'집게',   g:3, art:false, d:'전방 집게팔.' },
+  { k:'ring',     n:'고리',   g:3, art:false, d:'코어 둘레 고리.' }
 ];
+function partDef(k){ return PARTS.find(p => p.k === k) || null; }
+function partMax(k){ const p = partDef(k); return Math.min(PART_MAX, (p && p.max) || PART_MAX); }
 /* 기체 등급 3단 — ⊕ 가격은 내가 정했다(`memory/tasks/게임제작.md` 「⊕ 가격」 절).
  * MK-III ⊕600은 슬롯 전체(549) **바로 위** — 가격으로 순서를 만든다. */
 const GRADES = [
@@ -1635,7 +1650,9 @@ function sheetOpen(){ cardHide(); openOv('무기 고르기', sheetHtml()); }
  *   현기 카운터를 넣을 때 지킨 선이다 — 상점 입구 하나로 그걸 깨지 않는다.
  * ─────────────────────────────────────── */
 let shopNew = {};     // 이번 방문에만 「새로 열림」을 붙일 부위
-function partsOpen(){ const g=S.grade||1; return PARTS.filter(p=>p.g<=g); }
+/* 상점에 올리는 부위 — **등급이 그리고(`g`) 그림이 있는(`art`)** 둘 다 맞아야 한다.
+ * 둘째 조건이 없으면 「안 보이는 물건」이 단계 축으로 되살아난다 — `PARTS` 의 `art` 주석 참조. */
+function partsOpen(){ const g=S.grade||1; return PARTS.filter(p=>p.art && p.g<=g); }
 /* 같은 ⊕로 지금 살 수 있는 퍼 단계 — 등급 가격만 띄우면 「비싼가」를 판단할 기준이 없다.
  * 내 환생 지평 실측(⊕600은 안 쓰면 7번째, 쓰면 10환생 밖)이 근거다. */
 function ppAlt(){
@@ -1643,9 +1660,24 @@ function ppAlt(){
   for(const p of PERKS){ const l=S.perk[p.k]||0; if(l>=p.max()) continue; out.push(p.n.replace(/ \+.*$/,'')+' Lv'+(l+1)+' ⊕'+p.c(l)); }
   return out.slice(0,3).join(' · ');
 }
+/* 정비 화면 맨 위의 기체 — 카드(128)보다 크게 **200px**. 20칸 지도라 한 칸이 정확히 10px라 이음매가 없다.
+ * 🔑 **왜 여기 있나**: 전엔 `#ovb` 에 캠버스가 **0개**였다 — 스프라이트는 진입 카드에만 있어서
+ *   파츠를 사고 **그 자리에서 전후를 볼 수 없었고** 다음 행성에 들어가야 보였다(TG-08 실측).
+ *   **평가할 수 없는 구매는 구매가 아니다** — 등급 발광 측정을 「산 직후 전후」로 고집한 것과 같은 이유다.
+ * ⇒ 재질 차이(8칸/90칸)가 읽히는지도 **이 자리에서** 판정된다 — 128px 카드의 아래 모서리보다 여기가 크다. */
+function drawShopShip(){
+  const c = $('shopShip'); if(!c || !c.getContext) return;
+  const g = c.getContext('2d');
+  g.clearRect(0, 0, c.width, c.height);
+  drawShipSprite(g, c.width);
+}
 function shopHtml(){
   const g = S.grade||1, cur = gradeDef(g), nx = GRADES[g] || null;
-  let h = '<div class="card"><p>보유 <b style="color:var(--gold)">'+fmt(S.frag)+' 조각</b> · <b>⊕'+S.pp+'</b>'
+  const ft = partTier('frame');
+  let h = '<div class="card" style="text-align:center">'
+        + '<canvas id="shopShip" width="200" height="200" style="display:block;margin:0 auto"></canvas>'
+        + '<p style="margin:6px 0 0">'+cur.n+' · 프레임 '+(ft ? ft+'단(금속)' : '기본(평면)')+' — 사면 여기가 바뀐다</p></div>';
+  h += '<div class="card"><p>보유 <b style="color:var(--gold)">'+fmt(S.frag)+' 조각</b> · <b>⊕'+S.pp+'</b>'
         + ' <span style="color:var(--dim)">— 조각은 금·코어에서 떨어지고, ⊕는 환생에서 나온다</span></p></div>';
 
   // ① 기체 등급
@@ -1662,33 +1694,41 @@ function shopHtml(){
 
   // ② 파츠 — **지금 등급이 그리는 부위만** 올린다. 안 그려지는 부위를 파는 건 안 보이는 물건을 파는 것이다(TG-08 기각 ②).
   for(const p of partsOpen()){
-    const t = partTier(p.k), full = t >= PART_MAX, c = partCost(p.k), can = S.frag >= c;
+    const m = partMax(p.k);
+    const t = partTier(p.k), full = t >= m, c = partCost(p.k), can = S.frag >= c;
     h += '<div class="card"><h4>'+p.n+' <span style="color:var(--dim)">'+(t?t+'단':'기본')+'</span>'
        + (shopNew[p.k] ? ' <span style="color:var(--gold);font-size:10px">새로 열림</span>' : '')
        + '</h4><p>'+p.d+'</p>'
-       + '<div class="row"><div style="flex:1;font-size:10.5px;color:var(--dim)">'+t+' / '+PART_MAX+'단'+(full?' (최대)':'')+'</div>'
+       + '<div class="row"><div style="flex:1;font-size:10.5px;color:var(--dim)">'+t+' / '+m+'단'+(full?' (최대)':'')+'</div>'
        + '<button class="wb '+(full?'no':(can?'':'no'))+'" data-part="'+p.k+'">'
        + (full?'최대':'올리기<br>'+c+' 조각')+'</button></div></div>';
   }
   return h;
 }
+/* 한 자리에서 다시 그린다 — `innerHTML` 을 갈아끼우면 캔버스가 새 것으로 바뀜어 **빈 화면으로 남는다.**
+ * 그래서 상점을 다시 그리는 곳은 전부 이 함수를 부른다. */
+function shopRender(){ $('ovb').innerHTML = shopHtml(); drawShopShip(); }
 function shopOpen(){
   const g = S.grade||1; let fresh = false;
-  for(const p of PARTS){
-    if(p.g > 1 && p.g <= g && !S.seen[p.k]){ shopNew[p.k] = true; S.seen[p.k] = true; fresh = true; }
+  /* 「새로 열림」은 **상점에 실제로 올라간 부위에만** 붙인다. `PARTS` 전체를 돌면 그림 없는 부위가
+   * 화면에 안 나타난 채 `S.seen` 에 찍혀 — 나중에 비트맵이 들어와도 **표시를 이미 써버린 상태**가 된다. */
+  for(const p of partsOpen()){
+    if(p.g > 1 && !S.seen[p.k]){ shopNew[p.k] = true; S.seen[p.k] = true; fresh = true; }
   }
   if(fresh) save();
   openOv('정비', shopHtml());
+  drawShopShip();
 }
 function buyPart(k){
-  const p = PARTS.find(x=>x.k===k); if(!p) return;
+  const p = partDef(k); if(!p) return;
   if(p.g > (S.grade||1)){ toast(gradeDef(p.g).n+' 부터 달 수 있다'); return; }
+  if(!p.art){ toast('아직 손볼 수 없다'); return; }   // 상점에 없는 부위다. 살 수 있는 길을 두 개 두지 않는다
   const t = partTier(k);
-  if(t >= PART_MAX){ toast('이미 최대다'); return; }
+  if(t >= partMax(k)){ toast('이미 최대다'); return; }
   const c = partCost(k);
   if(S.frag < c){ toast('조각이 '+(c-S.frag)+' 모자란다'); return; }
   S.frag -= c; S.parts[k] = t+1;
-  save(); drawUI(); $('ovb').innerHTML = shopHtml();
+  save(); drawUI(); shopRender();
 }
 function buyGrade(){
   const g = S.grade||1, nx = GRADES[g];
@@ -1724,6 +1764,7 @@ window.CB={ get P(){return P}, get S(){return S}, get ship(){return ship}, BAL, 
             cardAffLine, affLineFor, cardNeedsSwap, cardNewBench, cardShow, cardHide, cardMaybe,
             sheetOpen, sheetEquip, sheetHtml, toast,
             PARTS, GRADES, PART_MAX, partTier, partCost, partsOpen, gradeDef,
+            partDef, partMax, shopRender, drawShopShip,
             shopHtml, shopOpen, buyPart, buyGrade,
             SHIP_MAP, SHIP_PAL, CORE_GLOW, coreGlow, drawShipSprite, NOSE_MAP, noseOf,
             BOARD_TAIL, BOARD_BODY, BOARD_NOSE, BOARD_CAN, BOARD_CORE, shipPoly,
