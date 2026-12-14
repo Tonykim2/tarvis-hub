@@ -52,8 +52,6 @@ body{display:flex;flex-direction:column;overflow:hidden}
   border:1px solid var(--line);border-radius:9px;padding:7px 13px;font-size:12px;opacity:0;z-index:16;
   transition:opacity .25s;pointer-events:none;max-width:88%;text-align:center;line-height:1.5}
 #toast.on{opacity:1}
-#affin{position:absolute;right:8px;top:8px;font-size:10px;color:var(--dim);text-align:right;line-height:1.5;pointer-events:none}
-#affin b{color:var(--ok);font-weight:700}
 
 /* 아래: 무기. 스크롤되는 영역은 여기 하나뿐이다. */
 #bot{flex:0 0 auto;background:var(--panel);border-top:1px solid var(--line);
@@ -167,7 +165,6 @@ kbd{background:#141c30;border:1px solid var(--line);border-radius:4px;padding:1p
 
 <div id="stage">
   <canvas id="cv"></canvas>
-  <div id="affin"></div>
 </div>
 <div id="toast"></div>
 
@@ -1115,11 +1112,13 @@ function drawUI(){
   $('prog').textContent = fmt(P.total-P.left)+' / '+fmt(P.total);
   $('goal').textContent = cleared?'✔ 완료':failed?'✖ 실패':goalText();
 
-  // 이 행성에 잘 듣는 무기를 대놓고 보여준다. 레벨 디자인이 보여야 의미가 있다.
-  const aff=P.def.aff||{}; const ks=Object.keys(aff);
-  $('affin').innerHTML = ks.length
-    ? '이 지형에 강함<br>'+ks.map(k=>'<b>'+WBY[k].name+' ×'+aff[k].toFixed(1)+'</b>').join('<br>')
-    : '';
+  /* 🔴 격자 위 상성 글자(`#affin`)는 **뺐다** (TG-08 판정, 2026-12-14). 이유 셋:
+   *   ① 출격 카드 상성 줄과 **중복**이다
+   *   ② 여기선 `회전톱 ×2.4` 꼴로 **배수만** 띄워서 「배수 단독 표기 금지」를 **그 자체로 어긴다**
+   *      — 카드판은 `×2.4  546 → 1,351` 로 적용 결과를 같이 띄운다
+   *   ③ 상성은 **행성 전체 속성**이라 격자 위에 **가리킬 칸이 없다**
+   * ⚠️ 남은 구멍: 카드는 (a')(b') 일 때만 뜨므로, **이미 맞는 무기를 끼고 있으면 상성을 볼 자리가 없다.**
+   *   「할 행동이 없는 정보는 안 띄운다」와 맞는 처리지만, 보고 싶으면 **호출 시트**에서 보면 된다(플레이어가 연다). */
 
   drawMini();
   drawSlots();
