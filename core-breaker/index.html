@@ -916,7 +916,7 @@ let dseen=new Uint32Array(0), dtick=0;   // 프레임 안 중복 거르기 — `
 let P=null;        // 현재 행성
 let ship={x:0,y:0,vx:0,vy:0,a:0};
 let shots=[], parts=[], pops=[];
-let sawA=0;
+let sawA=0, sawBite=0;   // sawBite>0 = 톱날이 방금 블록을 물었다(초). `fire('saw')` 가 켜고 `step()` 이 깎는다
 let runCR=0, goalTimer=0, bestChain=0, lastChain=0;
 let cleared=false, failed=false;
 let autoNext=0, autoRetry=0;
@@ -1358,76 +1358,109 @@ function fireAll(dt){
   }
 }
 
+/* ─── 발사 연출 (2026-12-14, 사양 `art/drafts/weapon-fx.md` · 규칙집 2.3-b) ─────────────────────────
+ * 전에는 여섯 무기가 `{x,y,tx,ty,c,w}` 직선 하나를 나눠 썼다 — 갈리는 건 색·굵기·수명뿐이었다.
+ * 지금은 **발사 1회 = `shots` 엔트리 1개**이고 `k`(종류)마다 다른 도형으로 그린다(`drawFx()`).
+ *   드릴 `{k,i}` · 산탄 `{k,x,y,pts:[{tx,ty,i}×3]}` · 연쇄 `{k,x,y,cells}` · 박격포 `{k,x,y,i,live}` · 레이저 `{k,row,lo,hi,live}`
+ *   칸은 **인덱스로** 든다(좌표는 그릴 때 계산 — 도중에 `resize()` 가 와도 안 어긋난다). `l` = 남은 수명, `L` = 넣을 때 수명.
+ * 🔑 **전부 불투명.** 알파로 사라지지 않고 형태로 사라진다 — 보드에서 알파는 체력이고(2.1-d), 색 자신이 상한(0.5253)
+ *   아래면 어느 바탕·몇 번 겹침·어떤 주사율에서도 상한을 못 넘는다(sRGB 합성은 두 색 휘도의 가중평균 이하다).
+ *   옛 색은 알파 1에서 드릴 0.6775 · 산탄 0.7127(금 0.6180보다 밝다) · 연쇄 0.5996 · 톱 0.8068 이었다.
+ * 🔑 **`parts` 를 안 쓴다.** `burst()` 는 260에서 조용히 굶고, 거긴 깨진 블록의 종류를 알리는 유일한 자리다.
+ * 🔑 **피해 로직은 그대로다** — `hit()` 의 순서·인자·난수 소비가 안 바뀐다. 연출은 그 결과를 받아 적기만 한다.
+ * 산탄 색은 TG-08 판정값(`SHIP_PAL.t` 와 같은 값 — 금빛 39~43° 금지). 판타지 전환으로 팔레트가 갈리면 여기 한 줄만 바꾼다. */
+const FXC = { drill:'#10c08c', scatter:'#ff8ad6', chain:'#3cc4ff', sawIdle:'#458f7f', sawBite:'#00c995', mortar:'#ff9a4d', laser:'#ff5df0' };
+const FX_LIFE = { drill:0.09, scatter:0.11, chain:0.13, mortar:0.22, laser:0.20 };   // 초. 옛 직선의 수명 그대로다
+const SHOT_CAP = 24;                           // 안전망. 여섯 전부 장착 실측 최대는 한 자릿수다
+function shoot(o){ if(shots.length>=SHOT_CAP) return; o.l = o.L = FX_LIFE[o.k]; shots.push(o); }
+/* 레이저가 칠 줄 = 블록이 제일 많은 가로줄. `fire()` 와 충전 표시(`drawFx`)가 **같은 함수**를 부른다 — 조준이 거짓말을 못 한다. */
+function laserRow(){
+  let bestY=-1, bn=-1;
+  for(let y=0;y<P.rows;y++){
+    let n=0;
+    for(let x=0;x<P.cols;x++) if(P.type[y*P.cols+x]!==EMPTY) n++;
+    if(n>bn){ bn=n; bestY=y; }
+  }
+  return bn>0 ? {y:bestY, n:bn} : null;
+}
+
 function fire(id, dmg){
   let chain = 0;
   if(id==='drill'){
     const i=nearest(ship.x,ship.y,true);
     if(i<0) return;
-    shots.push({x:ship.x,y:ship.y,tx:gx(i),ty:gy(i),l:0.09,c:'#4ef0c0',w:1.4});
+    shoot({k:'drill', i});
     chain = hit(i,dmg,0);
 
   } else if(id==='scatter'){
     const i=nearest(ship.x,ship.y,true); if(i<0) return;
     const x=i%P.cols, y=(i-x)/P.cols;
+    const pts=[];                               // 항상 3개. 빗나간 알갱이도 그린다 — 맞은 것만 그으면 「3개를 동시에」가 안 보인다
     for(let k=0;k<3;k++){
       const xx=x+Math.round((Math.random()-.5)*7), yy=y+Math.round((Math.random()-.5)*7);
-      if(xx<0||yy<0||xx>=P.cols||yy>=P.rows) continue;
+      const tx=ox+xx*cell+cell/2, ty=oy+yy*cell+cell/2;     // gx()/gy() 는 보드 밖 인덱스에 못 쓴다
+      if(xx<0||yy<0||xx>=P.cols||yy>=P.rows){ pts.push({tx,ty,i:-1}); continue; }
       const j=yy*P.cols+xx;
-      if(P.type[j]===EMPTY) continue;
-      shots.push({x:ship.x,y:ship.y,tx:gx(j),ty:gy(j),l:0.11,c:'#ffd77a',w:1.1});
+      if(P.type[j]===EMPTY){ pts.push({tx,ty,i:-1}); continue; }
+      pts.push({tx,ty,i:j});
       chain += hit(j,dmg/3,0);
     }
+    shoot({k:'scatter', x:ship.x, y:ship.y, pts});
 
   } else if(id==='chain'){
     let i=nearest(ship.x,ship.y,true); if(i<0) return;
     let px=ship.x, py=ship.y;
+    const cells=[];                             // 실제로 때린 순서. 같은 칸이 연달아 올 수 있다(재타격)
     for(let k=0;k<3 && i>=0;k++){
-      shots.push({x:px,y:py,tx:gx(i),ty:gy(i),l:0.13,c:'#7ad7ff',w:1.2});
+      cells.push(i);
       px=gx(i); py=gy(i);
       chain += hit(i,dmg/2,0);
       i = nearest(px+(Math.random()-.5)*cell*3, py+(Math.random()-.5)*cell*3, true);
     }
+    shoot({k:'chain', x:ship.x, y:ship.y, cells});
 
   } else if(id==='saw'){
     // 배 주위를 도는 톱날. 가장자리를 훑기 때문에 고리·초승달에서 압도적이다.
     const r = cell*3.4;
     const bx = ship.x+Math.cos(sawA)*r, by = ship.y+Math.sin(sawA)*r;
     const cxi=Math.floor((bx-ox)/cell), cyi=Math.floor((by-oy)/cell);
+    let live=0;
     for(let j=-1;j<=1;j++) for(let k=-1;k<=1;k++){
       const xx=cxi+k, yy=cyi+j;
       if(xx<0||yy<0||xx>=P.cols||yy>=P.rows) continue;
       const i=yy*P.cols+xx;
-      if(P.type[i]!==EMPTY) chain += hit(i,dmg/3,0);
+      if(P.type[i]!==EMPTY){ live++; chain += hit(i,dmg/3,0); }
     }
+    if(live) sawBite = FIRE_RATE.saw + 0.02;    // 이 틱에 실제로 물었다. +0.02: 다음 틱까지 안 끊기게
 
   } else if(id==='mortar'){
     const i = densest(); if(i<0) return;
     const x=i%P.cols, y=(i-x)/P.cols;
-    shots.push({x:ship.x,y:ship.y,tx:gx(i),ty:gy(i),l:0.22,c:'#ff9a4d',w:2.2});
+    const live=[];                              // 맞기 **전에** 블록이 있던 칸. 비었으면 불발로 그린다(1.1)
     for(let j=-1;j<=1;j++) for(let k=-1;k<=1;k++){
       const xx=x+k, yy=y+j;
       if(xx<0||yy<0||xx>=P.cols||yy>=P.rows) continue;
-      chain += hit(yy*P.cols+xx, dmg, 0);
+      const c=yy*P.cols+xx;
+      if(P.type[c]!==EMPTY) live.push(c);
+      chain += hit(c, dmg, 0);
     }
-    burst(gx(i),gy(i),BOOM);
+    shoot({k:'mortar', x:ship.x, y:ship.y, i, live});
+    /* `burst(…,BOOM)` 을 **안 부른다.** 폭발 블록이 안 깨졌는데 폭발 블록 색 파편을 뿌리던 줄이다 —
+     * 파편 색은 「무슨 블록이 깨졌나」의 자리(2.1-d)라 없던 사건을 알린 셈이었다. 실제로 깨진 칸은 `hit()` 이 자기 색으로 뿌린다. */
 
   } else if(id==='laser'){
     // 블록이 제일 많은 가로줄을 통째로 관통. 성긴 격자에서 한 번에 쓸린다.
-    let bestY=-1, bn=-1;
-    for(let y=0;y<P.rows;y++){
-      let n=0;
-      for(let x=0;x<P.cols;x++) if(P.type[y*P.cols+x]!==EMPTY) n++;
-      if(n>bn){ bn=n; bestY=y; }
-    }
-    if(bn<=0) return;
+    const t = laserRow();
+    if(!t) return;
+    const bestY=t.y, bn=t.n;
     // 칸당 피해 = 총피해/칸수. 줄이 성길수록 한 칸이 받는 게 커진다.
-    shots.push({x:ox,y:oy+bestY*cell+cell/2, tx:ox+P.cols*cell, ty:oy+bestY*cell+cell/2,
-                l:0.2, c:'#ff5df0', w:Math.max(2,cell*0.8)});
     const per = dmg * BAL.laserSpread / Math.max(1,bn);
+    const live=[]; let lo=-1, hi=-1;            // live = 맞기 전에 블록이 있던 열, lo/hi = 그 첫·끝
     for(let x=0;x<P.cols;x++){
       const i=bestY*P.cols+x;
-      if(P.type[i]!==EMPTY) chain += hit(i, per, 0);
+      if(P.type[i]!==EMPTY){ live.push(x); if(lo<0) lo=x; hi=x; chain += hit(i, per, 0); }
     }
+    shoot({k:'laser', row:bestY, lo, hi, live});
   }
 
   if(chain>1){
@@ -1541,10 +1574,171 @@ function step(dt){
     if(p.l<=0) parts.splice(k,1);
   }
   for(let k=shots.length-1;k>=0;k--){ shots[k].l-=dt; if(shots[k].l<=0) shots.splice(k,1); }
+  if(sawBite>0) sawBite-=dt;
   for(let k=pops.length-1;k>=0;k--){ pops[k].l-=dt; pops[k].y-=dt*26; if(pops[k].l<=0) pops.splice(k,1); }
 
   saveT-=dt; if(saveT<=0){ saveT=4; save(); }
   uiT-=dt; if(uiT<=0){ uiT=0.25; drawUI(); }
+}
+
+/* ─── 발사 연출 그리기 ────────────────────────────────────────────────────────────────────────
+ * 축 둘: ① **배에서 칸까지**(이음)는 무기마다 다른 선 — 점선 / 알갱이 / 직각 꺾임 / 휘는 선 / 없음.
+ *        ② **칸에서 일어나는 일**(자국)은 전부 칸 경계에 스냅된 `fillRect` — 점 / 귀퉁이 / 테두리 / 칸 채움.
+ * 단계는 프레임 수가 아니라 진행도 `p`(0→1)로 가른다 — 60Hz 와 120Hz 에서 같은 시간에 같은 그림이 나온다.
+ * 치수는 전부 `cell` 비율 + 1px 바닥. `fxU` = 선 굵기 단위, `fxG` = 칸의 칠해진 변(`paintCell` 과 같은 식).
+ * `fxStat` 는 **마지막 프레임에 실제로 그린 것**을 적는다(검사·계측용): prims = 그리기 호출 수,
+ *   muzzle = 레이저 발사원이 칠한 범위(CSS px, 없으면 null), charge = 충전 표시 중인 줄·단계(없으면 null). */
+let fxU=1, fxG=1;
+const fxStat = { prims:0, muzzle:null, charge:null };
+function fxR(x,y,w,h){ if(w>0&&h>0){ ctx.fillRect(x,y,w,h); fxStat.prims++; } }
+const fxX = i => ox + (i%P.cols)*cell, fxY = i => oy + Math.floor(i/P.cols)*cell;
+function fxDot(i){ const d=Math.max(1,Math.round(cell*0.3)), o=Math.floor((fxG-d)/2); fxR(fxX(i)+o, fxY(i)+o, d, d); }
+function fxFill(i){ fxR(fxX(i), fxY(i), fxG, fxG); }
+function fxFrame(x,y,w,h,u){ fxR(x,y,w,u); fxR(x,y+h-u,w,u); fxR(x,y+u,u,h-2*u); fxR(x+w-u,y+u,u,h-2*u); }
+function fxCorners(x,y,w,h,u,a){               // 네 귀퉁이 ㄱ자만
+  fxR(x,y,a,u); fxR(x,y+u,u,a-u); fxR(x+w-a,y,a,u); fxR(x+w-u,y+u,u,a-u);
+  fxR(x,y+h-u,a,u); fxR(x,y+h-a,u,a-u); fxR(x+w-a,y+h-u,a,u); fxR(x+w-u,y+h-a,u,a-u);
+}
+function fxElbow(x0,y0,x1,y1){                 // 직각으로 한 번 꺾이는 경로: 긴 축 먼저
+  ctx.moveTo(x0,y0);
+  if(Math.abs(x1-x0)>=Math.abs(y1-y0)) ctx.lineTo(x1,y0); else ctx.lineTo(x0,y1);
+  ctx.lineTo(x1,y1);
+}
+/* ─── 레이저 발사원 — 「화면 밖 왼쪽에서 쐈다」 (2026-12-14 토니) ──────────────────────────────────
+ * 레이저는 원래 배에서 안 나간다 — 블록이 제일 많은 줄을 **격자 왼쪽 끝에서** 친다. 기구는 있었고 보여주는 게 없었다.
+ * 구조는 셋이고 테마 어휘가 없다(스킨이 바뀌어도 남는다): **충전**(턱 둘이 그 줄로 좁혀지고 씨앗이 자란다)
+ *   → **발사**(화면 끝에 섬광, 거기서 격자까지 빔 몸통) → **자국**(레일이 화면 끝부터 칸 단위로 물러난다).
+ * 🔑 **격자를 한 화소도 안 먹는다.** 전부 `x < ox-RIM_PAD-1` 에만 칠한다 — 윤곽선 줄 왼쪽에 1px 을 더 띄운다.
+ *   `fxM()` 이 그 선에서 잘라 버리므로 식이 틀려도 넘어가지 못한다. 격자 안의 레이저 그림은 사양 그대로다.
+ * 🔑 **발사원 자체는 안 그린다.** 화면 끝에 잘린 섬광뿐이다 — 전체를 그리면 그 순간 크기가 확정된다.
+ * 🔑 **충전은 예고지 장식이 아니다.** 켜지는 조건 = 「이대로면 `LASER_CHARGE` 초 안에 실제로 쏜다」, 줄 = `laserRow()`(쏠 때와
+ *   같은 함수). 그 사이 블록이 깨져 줄이 바뀌면 턱이 따라 옮겨간다. 여백이 `LASER_MUZZLE_MIN` 보다 좁으면 통째로 생략한다. */
+const LASER_CHARGE = 0.24;                     // 초. 3단계 × 80ms
+const LASER_MUZZLE_MIN = 3;                    // px. 격자 왼쪽 바깥 여백이 이보다 좁으면 발사원을 안 그린다
+let fxMW = 0;                                  // 이번 프레임에 발사원이 쓸 수 있는 폭(px) = 오른쪽 한계
+function fxM(x,y,w,h){
+  if(x+w>fxMW) w=fxMW-x;
+  if(w<=0||h<=0) return;
+  ctx.fillRect(x,y,w,h); fxStat.prims++;
+  const m=fxStat.muzzle;
+  if(!m) fxStat.muzzle={x0:x,y0:y,x1:x+w,y1:y+h};
+  else { if(x<m.x0) m.x0=x; if(y<m.y0) m.y0=y; if(x+w>m.x1) m.x1=x+w; if(y+h>m.y1) m.y1=y+h; }
+}
+function drawFx(){
+  const u = fxU = Math.max(1, Math.round(cell*0.14));
+  const g = fxG = cell-(cell>4?1:0);
+  fxStat.prims=0; fxStat.muzzle=null; fxStat.charge=null;
+  fxMW = ox-RIM_PAD-1; if(fxMW<LASER_MUZZLE_MIN) fxMW=0;
+  ctx.globalAlpha=1; ctx.lineCap='butt'; ctx.lineJoin='miter';
+
+  // 탄
+  for(const s of shots){
+    const p = 1 - Math.max(0,s.l)/s.L;
+    if(s.k==='drill'){
+      /* 점선 팔 + 칸 한가운데 점. 대시가 표적 쪽으로 흐른다(나사산). 원점은 **지금** 배 위치 — 팔은 몸에 붙어 다닌다 */
+      const d=Math.max(2,Math.round(cell*0.3));
+      ctx.strokeStyle=FXC.drill; ctx.lineWidth=Math.max(1,cell*0.12);
+      ctx.setLineDash([d,d]); ctx.lineDashOffset=-p*4*d;
+      ctx.beginPath(); ctx.moveTo(ship.x,ship.y); ctx.lineTo(gx(s.i),gy(s.i)); ctx.stroke(); fxStat.prims++;
+      ctx.setLineDash([]); ctx.lineDashOffset=0;            // 안 돌리면 톱날·배 윤곽이 점선이 된다
+      ctx.fillStyle=FXC.drill; fxDot(s.i);
+    } else if(s.k==='scatter'){
+      /* 알갱이 셋이 벌어지며 날고(선 없음), 맞은 칸에만 귀퉁이가 **동시에** 찍힌다. 빗나간 알갱이는 자국이 없다 */
+      ctx.fillStyle=FXC.scatter;
+      if(p<0.5){
+        const q=p/0.5, ps=Math.max(1,Math.round(cell*0.28));
+        for(const t of s.pts){
+          const dx=t.tx-s.x, dy=t.ty-s.y, d=Math.hypot(dx,dy)||1, x=s.x+dx*q, y=s.y+dy*q;
+          fxR(Math.round(x-ps/2), Math.round(y-ps/2), ps, ps);
+          if(ps>=2){ const t2=ps-1; fxR(Math.round(x-dx/d*ps-t2/2), Math.round(y-dy/d*ps-t2/2), t2, t2); }   // 꼬리는 사각형 하나까지 — 더 길면 궤적이 된다(2.3)
+        }
+      } else {
+        const a=Math.max(u+(g>=5?1:0), Math.round(cell*0.3));
+        for(const t of s.pts) if(t.i>=0) fxCorners(fxX(t.i), fxY(t.i), g, g, u, a);
+      }
+    } else if(s.k==='chain'){
+      /* 구간 k 는 p ∈ [0.23k, 0.23k+0.54) 동안만 산다 → 머리가 칸에서 칸으로 **차례로** 달린다. 직각 꺾임 = 격자를 타고 흐른다 */
+      ctx.strokeStyle=FXC.chain; ctx.fillStyle=FXC.chain; ctx.lineWidth=u;
+      let px=s.x, py=s.y, prev=-1;
+      for(let k=0;k<s.cells.length;k++){
+        const i=s.cells[k], tx=gx(i), ty=gy(i), a=k*0.23;
+        if(p>=a && p<a+0.54){
+          if(i!==prev){ ctx.beginPath(); fxElbow(px,py,tx,ty); ctx.stroke(); fxStat.prims++; }   // 같은 칸 재타격이면 이음선 생략
+          fxFrame(fxX(i), fxY(i), g, g, u);
+        }
+        px=tx; py=ty; prev=i;
+      }
+    } else if(s.k==='mortar'){
+      /* 휘는 선 한 번(66ms) + 맞은 칸이 **칸 모양 그대로** 켜진다(틈은 남는다) → 3×3 바깥 귀퉁이만 남는다. 빈 자리면 점 하나(불발) */
+      const x=s.i%P.cols, y=(s.i-x)/P.cols, tx=gx(s.i), ty=gy(s.i);
+      ctx.strokeStyle=FXC.mortar; ctx.fillStyle=FXC.mortar;
+      if(p<0.3){
+        const lift=Math.min(Math.hypot(tx-s.x,ty-s.y)*0.22, cell*5);
+        ctx.lineWidth=Math.max(1,cell*0.16);
+        ctx.beginPath(); ctx.moveTo(s.x,s.y); ctx.quadraticCurveTo((s.x+tx)/2,(s.y+ty)/2-lift,tx,ty); ctx.stroke(); fxStat.prims++;
+        if(s.live.length){ for(const c of s.live) fxFill(c); } else fxDot(s.i);
+      } else if(s.live.length){
+        const W=3*cell-(cell>4?1:0);
+        fxCorners(ox+(x-1)*cell, oy+(y-1)*cell, W, W, u, Math.max(u+1,Math.round(cell*0.6)));
+      }
+    } else if(s.k==='laser'){
+      /* 그 줄의 블록만 칸 모양 그대로 켜지고(60ms), 위아래 레일이 왼쪽부터 칸 단위로 물러난다.
+       * 레일은 u=1 일 때 칸 사이 **틈 줄 위**에만 놓인다(`Y-1` = 윗줄의 틈, `Y+cell-1` = 이 줄의 틈). */
+      ctx.fillStyle=FXC.laser;
+      const Y=oy+s.row*cell, n=s.hi-s.lo+1;
+      const nOut = fxMW ? Math.ceil(fxMW/cell) : 0;         // 격자 밖 몸통의 길이(칸 단위) — 꼬리가 거기서부터 물러난다
+      let t=-1;
+      if(p<0.3){ for(const x of s.live) fxR(ox+x*cell, Y, g, g); }
+      else t = Math.floor((nOut+n)*(p-0.3)/0.7);
+      const X0=ox+(s.lo+Math.max(0,t-nOut))*cell, X1=ox+(s.hi+1)*cell-(cell>4?1:0);
+      if(cell>4){ fxR(X0, Y-1, X1-X0, u); fxR(X0, Y+cell-u, X1-X0, u); }
+      else { fxR(X0, Y, X1-X0, 1); if(cell>=4) fxR(X0, Y+cell-1, X1-X0, 1); }
+      if(fxMW){                                             // 격자 밖 — 여기엔 지킬 칸 경계가 없다
+        const bt=cell>4?Y-1:Y, bh=cell>4?cell+1:cell;       // 빔이 차지하는 띠 = 레일 바깥선 사이
+        if(t<0){                                            // 발사: 화면 끝에 잘린 섬광 + 격자까지 꽉 찬 몸통
+          const fh=Math.max(2,Math.round(cell*0.5));
+          fxM(0, bt-fh, Math.max(3,Math.round(cell*1.5)), bh+2*fh);
+          fxM(0, bt, fxMW, bh);
+        } else if(t<nOut){                                  // 자국: 몸통은 꺼지고 레일만 남아 화면 끝부터 물러난다
+          const x0=t*cell;
+          if(cell>4){ fxM(x0, Y-1, fxMW-x0, u); fxM(x0, Y+cell-u, fxMW-x0, u); }
+          else { fxM(x0, Y, fxMW-x0, 1); if(cell>=4) fxM(x0, Y+cell-1, fxMW-x0, 1); }
+        }
+      }
+    }
+  }
+
+  // 레이저 충전 — 발사 직전 `LASER_CHARGE` 초. 탄이 아니라 쿨다운에서 읽는다(쏘기 전이라 엔트리가 없다)
+  if(fxMW && !cleared && !failed && cool.laser>0 && cool.laser<=LASER_CHARGE && S.slots.indexOf('laser')>=0){
+    const t = laserRow();
+    if(t){
+      const st = Math.min(2, Math.floor((1-cool.laser/LASER_CHARGE)*3));      // 0 → 1 → 2
+      const Y=oy+t.y*cell, bt=cell>4?Y-1:Y, bh=cell>4?cell+1:cell;
+      const jo=(2-st)*Math.max(2,Math.round(cell*0.5)), jl=Math.max(3,Math.round(cell*1.5));
+      const sd=Math.max(1,Math.round(bh*(st+1)/3));
+      ctx.fillStyle=FXC.laser;
+      fxM(0, bt-jo, jl, u); fxM(0, bt+bh-u+jo, jl, u);                        // 턱 둘 — 마지막 단계에 레일 자리와 겹친다
+      fxM(0, bt+Math.floor((bh-sd)/2), sd, sd);                               // 씨앗
+      fxStat.charge={row:t.y, stage:st};
+    }
+  }
+
+  // 톱날 — 톱니 다각형이 자전한다. **이 틱에 실제로 블록을 물었을 때만** 밝고 굵다(헛도는 70%와 갈린다).
+  // 깎이는 자리에는 아무것도 안 얹는다 — 거긴 블록이 어두워지는 것(체력=알파)이 이미 말하고 있다. 속도는 상수다(1.1).
+  if(S.slots.indexOf('saw')>=0){
+    const r=cell*3.4, bx=ship.x+Math.cos(sawA)*r, by=ship.y+Math.sin(sawA)*r;
+    const tier = cell>=10?2:cell>=6?1:0, N=[4,6,8][tier], Ro=cell*1.3, Ri=Ro*[0.55,0.70,0.76][tier];
+    const bite = sawBite>0, phi=sawA*2.5, st=Math.PI*2/N;
+    ctx.strokeStyle = bite?FXC.sawBite:FXC.sawIdle; ctx.lineWidth = bite?u+1:u;
+    ctx.beginPath();
+    for(let k=0;k<N;k++){                                   // 급하게 떨어지고 완만하게 올라오는 톱니 — 도는 방향이 읽힌다
+      const a=phi+k*st, b=a+st*0.28;
+      const ax=bx+Math.cos(a)*Ro, ay=by+Math.sin(a)*Ro;
+      if(k===0) ctx.moveTo(ax,ay); else ctx.lineTo(ax,ay);
+      ctx.lineTo(bx+Math.cos(b)*Ri, by+Math.sin(b)*Ri);
+    }
+    ctx.closePath(); ctx.stroke(); fxStat.prims++;
+  }
 }
 
 function draw(){
@@ -1565,19 +1759,7 @@ function draw(){
   }
   ctx.drawImage(layer, ox-RIM_PAD, oy-RIM_PAD, P.cols*cell+RIM_PAD, P.rows*cell+RIM_PAD);
 
-  // 탄
-  for(const s of shots){
-    ctx.strokeStyle=s.c; ctx.globalAlpha=Math.max(0,Math.min(1,s.l*7));
-    ctx.lineWidth=s.w; ctx.beginPath(); ctx.moveTo(s.x,s.y); ctx.lineTo(s.tx,s.ty); ctx.stroke();
-  }
-  ctx.globalAlpha=1;
-
-  // 톱날
-  if(S.slots.indexOf('saw')>=0){
-    const r=cell*3.4;
-    ctx.strokeStyle='rgba(120,255,220,.55)'; ctx.lineWidth=1.5;
-    ctx.beginPath(); ctx.arc(ship.x+Math.cos(sawA)*r, ship.y+Math.sin(sawA)*r, cell*1.3, 0, 6.3); ctx.stroke();
-  }
+  drawFx();   // 탄 · 톱날 · 레이저 발사원
 
   // 배 — MK-I 드릴러. 와이어프레임 삼각형(커서 모양)을 2026-12-14 토니 지시로 교체했다.
   {
@@ -1915,7 +2097,7 @@ function go(i){
   P = buildPlanet(i);
   S.planet=i;
   cleared=false; failed=false; runCR=0; bestChain=0; lastChain=0; autoNext=0; autoRetry=0;
-  cool={}; shots=[]; parts=[]; pops=[]; dirty=[];
+  cool={}; shots=[]; parts=[]; pops=[]; dirty=[]; sawBite=0;
   const g=P.def.goal;
   goalTimer = g.sec || (g.t==='timed'?g.sec:0) || 0;
   resize();
@@ -2220,6 +2402,9 @@ window.CB={ get P(){return P}, get S(){return S}, get ship(){return ship}, BAL, 
             stampStats, crackStage, paintCell, repaintAll, get stampTier(){return stampTier},
             RIM_COLOR, RIM_PAD, RIM_MIN_CELL, get rimOn(){return rimOn}, get cell(){return cell},
             FRAME_MAT, FRAME_FALLBACK, frameMat,
+            get shots(){return shots}, get parts(){return parts}, get sawBite(){return sawBite}, get cool(){return cool},
+            FXC, FX_LIFE, SHOT_CAP, LASER_CHARGE, LASER_MUZZLE_MIN, FIRE_RATE, laserRow, drawFx, fxStat,
+            get ox(){return ox}, get oy(){return oy},
             get cardT(){return cardT} };
 </script>
 </body>
