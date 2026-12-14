@@ -511,7 +511,7 @@ const PARTS = [
   { k:'trim',     n:'트림',   g:2, axis:'undecided', art:false, d:'외장 띄.' },
   { k:'claw',     n:'집게',   g:3, axis:'undecided', art:false, d:'전방 집게팔.' },
   /* 고리는 **등급3 코어 표현의 일부**다(TG-08 확정 `ws:3587c13`, 사양 2절 표). 등급이 주는 것이지 조각으로 사는 게 아니다. */
-  { k:'ring',     n:'고리',   g:3, axis:'grade',     art:false, d:'등급3 코어 둘레를 무는 발광링.' }
+  { k:'ring',     n:'고리',   g:3, axis:'grade',     art:false, d:'등급3 코어 표현의 일부. 지금은 그려지는 게 없다 — 두르는 표현을 버렸고 등급3은 면적으로 말한다.' }
 ];
 function partDef(k){ return PARTS.find(p => p.k === k) || null; }
 function partSellable(p){ return !!p && p.axis === 'tier' && !!p.art; }   // 두 조건을 한 자리에 모으면 두 게이트가 못 갈라진다
@@ -549,7 +549,6 @@ const NOSE_MAP = {
  *   근거: 휘도 상한 0.5253 이 이미 걸려 **밝기로는 사다리를 못 만든다.** 면적은 상한과 무관하다.
  * ⇒ **색은 등급1의 선명한 마젠타 하나로 고정**하고, 등급은 **칸 수**로 말한다. */
 const CORE_COLOR = '#ff5df0';
-const CORE_GLOW = [CORE_COLOR, CORE_COLOR, CORE_COLOR];   // 유지: 바깥에서 이 배열을 읽는 도구가 있다
 function coreGlow(){ return CORE_COLOR; }
 /* 등급이 오르면 코어가 **꼬리 쪽으로** 자란다. 지도 칸 좌표 — 바꾸려면 **이 표 한 곳.**
  * 🔑 **왜 위쪽이 아니라 아래쪽인가**: 코어 둘레 12칸은 실측으로 **캐노피 4 + 프레임 8** 이다
@@ -573,14 +572,16 @@ function coreGlow(){ return CORE_COLOR; }
  *   ⇒ 링으로 가려면 **둘레용 톤 하나**가 필요하다(코어는 `#ff5df0` 그대로 두고 둘레만 다른 톤이면
  *     「등급이 오를수록 흐려진다」는 원래 문제는 안 생긴다 — 바래는 건 코어가 아니라 후광이다).
  *     색을 새로 내는 건 TG-08 몫이라 **판정 대기**로 두고, 그때까지 아래 꼬리 쪽 성장으로 간다.
- * 📌 지금 모양: 꼬리 쪽으로만 자란다 — 폭 38px 고정, 높이 39→58→78px (TG-08 재측정 @390×2x).
- *   ⚠️ 내가 「발광 기둥으로 읽힌다」고 쓴 건 **과장이었다**(TG-08 지적) — 실제는 2×4칸 사각형이고,
- *   코어와 동체가 **같은 색상에 대비 1.55:1**이라 「조금 길어진 밝은 얼룩」에 가깝다. 그래서 아래 윤곽을 넣었다.
+ * 📌 **좌표는 TG-08 사양 2절 표다**(`ws:23e9be1`) — 두르지 않고 **아래·좌우로만** 키운다:
+ *   `MK-I  row 8~9 · col 9~10` (지금 그대로) / `MK-II row 8~9 · col 8~11` / `MK-III row 8~10 · col 8~11`.
+ *   ⇒ 모양이 매 단계 바뀐다: **작은 심 → 선체 폭을 채우는 띠 → 윗선체를 채우는 발광 블록.**
+ *   ✅ **세 단계 전부 캐노피 10칸을 한 칸도 안 깎는다**(그쪽이 세서 확인, 내 단언도 같이 검사한다).
+ *   ⚠️ MK-III에서 **col 9~10의 프레임 하이라이트가 한 칸 아래로 밀린다**(`topF` 10 → 11). 보고했고 받아들여졌다.
  */
 const CORE_GROW = [
-  [],                                      // MK-I  : 지도의 2×2 그대로 — 4칸
-  [[9,10],[10,10]],                        // MK-II : 꼬리 쪽으로 한 줄 — 6칸
-  [[9,10],[10,10],[9,11],[10,11]]          // MK-III: 한 줄 더 — 8칸
+  [],                                                           // MK-I  : 지도의 2×2 — 4칸
+  [[8,8],[11,8],[8,9],[11,9]],                                  // MK-II : 좌우로 한 칸씩 — 8칸
+  [[8,8],[11,8],[8,9],[11,9],[8,10],[9,10],[10,10],[11,10]]     // MK-III: 아래 한 줄 더 — 12칸
 ];
 function coreGrow(){ return CORE_GROW[Math.max(0, Math.min(2, (S.grade||1)-1))]; }
 function coreCells(){ return 4 + coreGrow().length; }   // 칸 수는 위 표가 정한다 — 여기 숫자를 다시 적지 않는다(한 번 어긋났다). 지도의 2×2 가 바닥
@@ -594,7 +595,8 @@ function coreCells(){ return 4 + coreGrow().length; }   // 칸 수는 위 표가
  *   사격선과 톱날 고리가 원점 기준이라 거기 맞춘다. 앞끝이 예전보다 0.15s 덜 나간다.
  * 단계는 규칙집 2.1-b 칸 단계표와 **같은 경계**다: cell≥10 전부 / 6~9 꼬리만 화염색 / ≤5 외곤만.
  * 팔레트는 진입 카드 20×20과 **같은 값**이다 — 두 자리가 다른 기체로 보이면 실패다.
- * 📌 사양은 `CORE_GLOW[0]` 고정이었으나 **`coreGlow()`로 바꿨다**(검수 판정, TG-08에 보고).
+ * 📌 사양은 코어 색을 등급1 값으로 고정하라고 했고, 지금은 **`coreGlow()` 자체가 상수**다 —
+ *   등급은 색이 아니라 **면적**으로 말한다(`CORE_GROW`). 둘이 같은 소리라 보드와 카드가 안 갈라진다.
  *   지금은 등급 1이라 값이 같고, 「코어만 등급을 말한다」가 카드와 보드에서 갈라지지 않는다. */
 const symY = up => up.concat(up.slice().reverse().map(q => [q[0], -q[1]]));
 const BOARD_TAIL = symY([[-0.85,0.18],[-0.50,0.18]]);
@@ -1911,7 +1913,7 @@ window.CB={ get P(){return P}, get S(){return S}, get ship(){return ship}, BAL, 
             partDef, partMax, partSellable, shopRender, drawShopShip,
             PAINTS, PAINT_DEF, PAINT_COST, paintDef, paintOwned, canopyColor, pickPaint, paintHtml,
             shopHtml, shopOpen, buyPart, buyGrade,
-            SHIP_MAP, SHIP_PAL, CORE_GLOW, CORE_COLOR, coreGlow, CORE_GROW, coreGrow, coreCells,
+            SHIP_MAP, SHIP_PAL, CORE_COLOR, coreGlow, CORE_GROW, coreGrow, coreCells,
             drawShipSprite, NOSE_MAP, noseOf,
             BOARD_TAIL, BOARD_BODY, BOARD_NOSE, BOARD_CAN, BOARD_CORE, shipPoly,
             FRAME_MAT, FRAME_FALLBACK, frameMat,
