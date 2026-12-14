@@ -18,7 +18,7 @@
 :root{
   --bg:#06070d; --panel:#0c0f1a; --line:#1e2740;
   --ink:#dce6ff; --dim:#6d7a9c; --ok:#4ef0c0; --warn:#ff5d7a;
-  --gold:#ffc552; --boom:#ff6a3d; --armor:#7d8aa8; --core:#c77dff;
+  --gold:#ffc552; --boom:#ff6a3d; --armor:#7d8aa8; --core:#d194ff;
   --rock:#4a7fd4;
 }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -66,6 +66,8 @@ body{display:flex;flex-direction:column;overflow:hidden}
 .w{display:flex;align-items:center;gap:7px;border:1px solid var(--line);border-radius:9px;
   padding:6px 7px;margin-bottom:5px;background:#0a0d16;position:relative;overflow:hidden}
 .w.aff{border-color:#2d5e52}
+/* 벤치(보유·미장착): 막지 않고 권하지만 않는다 — 차오름·반전은 거두고 가격은 남긴다. */
+.w.bench{opacity:.7;background:#070910;box-shadow:inset 0 2px 3px rgba(0,0,0,.45)}
 .wbar{position:absolute;left:0;top:0;bottom:0;background:#122a3f;width:0;z-index:0}
 .w>:not(.wbar){position:relative;z-index:1}
 .wi{flex:0 0 auto;width:28px;height:28px;border:1px solid var(--line);border-radius:6px;
@@ -87,6 +89,32 @@ body{display:flex;flex-direction:column;overflow:hidden}
 .ab.hot{border-color:var(--gold);color:var(--gold)}
 
 /* 겹쳐 뜨는 창. 설정·환생·행성목록이 전부 이걸 쓴다. */
+/* 출격 카드(진입) — 아래 28% 띠. **격자를 안 덮는다**: #bot 위에만 깔린다.
+ * 게임이 띄우고 4초 뒤 스스로 확정하므로, 격자를 가리면 동의 없이 가린 것이 된다 (style-bible 2.1).
+ * 무기 격자는 여기 안 들어간다 — 2열 격자는 타일 107px×3행=330px 이라 28% 띠(236/159/261px)에
+ * 배를 빼고도 안 들어간다(실측). 그건 「호출 시트」 몫이다. */
+/* ⚠️ 세로 예산이 빠듯하다. 320×568 에서 띠 28% = 159px 인데 기체 128 + 상성 줄 17.3 = 145.3 이라
+ * 남는 게 13.7px 뿐이다 — **패딩·간격까지 거기서 나간다.** 그래서 패딩 2px·간격 2px 로 조인다.
+ * 「출격」 버튼은 여기 없다 — 진입 카드는 **4초 자동 확정**으로 닫히고, 버튼은 호출 시트 몫이다
+ * (버튼을 넣으면 그 자체로 예산을 넘긴다). 일찍 닫고 싶으면 아무 데나 누르면 된다. */
+#card{position:fixed;left:0;right:0;bottom:0;height:28%;z-index:15;display:none;
+  box-sizing:border-box;padding:2px 10px;background:rgba(8,10,18,.96);
+  border-top:1px solid var(--line);flex-direction:column;align-items:center;gap:2px}
+#card.on{display:flex}
+#cardShip{flex:0 0 auto;display:block}
+/* 호출 시트 타일 — 2열 고정. 상성 줄은 이름 없이(이름은 윗줄) 129px 면 된다. */
+.sheet{display:grid;grid-template-columns:repeat(2,1fr);gap:5px;margin-bottom:8px}
+.tile{border:1px solid var(--line);border-radius:9px;padding:6px 7px;background:#0a0d16}
+.tile.eq{border-color:#4a3a1c}
+.tile.bench{opacity:.7;background:#070910}
+.th{display:flex;gap:6px;align-items:center;min-width:0}
+.ti{flex:0 0 auto;font-size:14px}
+.tn{font-size:12px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tl{font-size:10px;color:var(--dim)}
+.ta{font-size:13.33px;line-height:1.3;white-space:nowrap}
+.ta .eq{color:var(--gold)}
+#cardAff{flex:0 0 auto;font-size:13.33px;line-height:1.3;white-space:nowrap;color:var(--ink)}
+#cardAff .eq{color:var(--gold)}
 #ov{position:fixed;inset:0;background:rgba(3,4,8,.93);z-index:20;display:none;
   flex-direction:column;padding:14px 12px calc(14px + env(safe-area-inset-bottom))}
 #ov.on{display:flex}
@@ -147,6 +175,11 @@ kbd{background:#141c30;border:1px solid var(--line);border-radius:4px;padding:1p
     <button class="ab" id="aNext">다음 행성</button>
     <button class="ab hot" id="aPrs">⊕ 환생</button>
   </div>
+</div>
+
+<div id="card">
+  <canvas id="cardShip" width="128" height="128"></canvas>
+  <div id="cardAff"></div>
 </div>
 
 <div id="ov">
@@ -317,6 +350,81 @@ function rngOf(seed){
    ═══════════════════════════════════════════════════════════════ */
 const EMPTY=0, ROCK=1, GOLD=2, BOOM=3, ARMOR=4, CORE=5;
 
+/* 블록 색 — 자리마다 다른 악기다. 값을 하나로 맞추면 셋 중 하나가 망가진다 (TG-08 판정, 2026-12-14).
+ *   board : 격자. 알파에 **체력이 같이 실려** 있어 쉬는 칸은 어둡게 깔린다 → 바탕이라 가장 어두워야 한다
+ *   burst : 깨지는 순간의 파편·획득 팝업. 알파가 체력을 안 쓰므로 **종류를 알리는 자리는 여기다**
+ *   map   : 미니맵·행성 썸네일. 지도라서 물러나야 한다
+ * 보드 휘도 사다리(성한 상태 f=1): 금 0.618 > 코어 0.420 > 폭발 0.319 > 장갑 0.254 > 일반 0.214 — 단조.
+ * ⚠️ 코어는 #c77dff(0.3403)에서 올렸다 — 폭발 0.3190 과 6.7% 밖에 안 벌어져 작은 칸에서 붙어 보였다.
+ *    색상 274.2·채도 100 은 그대로 두고 HSL 명도만 74.5 → 79.0.
+ * ⚠️ 여기 적힌 값을 복사해 다른 곳에 박지 말 것. 자리가 늘면 `PAL` 에 열을 더한다 — 전에 네 곳에
+ *    hex 가 직접 박혀 있어서 한 곳만 고치면 조용히 어긋났다. */
+const PAL={
+  gold :{board:'255,197,82',  burst:'#ffc552', map:'#ffc552', a:f=>0.35+0.65*f},
+  rock :{board:'74,127,212',  burst:'#8ab6ff', map:'#3b6bb5', a:f=>0.30+0.70*f},
+  core :{board:'209,148,255', burst:'#d194ff', map:'#d194ff', a:f=>0.40+0.60*f},
+  boom :{board:'255,106,61',  burst:'#ff6a3d', map:'#ff6a3d', a:f=>0.42+0.58*f},
+  armor:{board:'125,138,168', burst:'#7d8aa8', map:'#7d8aa8', a:f=>0.34+0.66*f}
+};
+const palOf = t => t===GOLD?PAL.gold : t===BOOM?PAL.boom : t===ARMOR?PAL.armor : t===CORE?PAL.core : PAL.rock;
+
+/* ⚠️ 아래 기체 스프라이트 블록을 여기 둔 이유: 최초 `go()` 가 스크립트 끝에서 불리고,
+ * 그 안의 `cardMaybe()` 가 **저장된 판에서는 카드를 띄울 수 있다** → `drawShipSprite` 가 init 중에 불린다.
+ * 아래쪽에 두면 TDZ 로 **페이지가 통째로 죽는다** (2026-12-14 실측: 저장본이 있는 두 번째 로드에서
+ * `Cannot access 'SHIP_MAP' before initialization`). 테스트가 잡았다 — 사람이면 흰 화면을 봤다. */
+
+/* ─────────────────────────────────────────────────────────────
+ * 기체 스프라이트 — MK-I 부위 지도 20×20 (TG-08 `art/drafts/mk1-partmap.txt`, 2026-12-14)
+ * 위가 앞이다. 격자 위에서는 **안 쓴다** — 1.7칸(17px)이면 1px 획이 뭉개져서
+ * 「6종 구별」이 목표가 아니고 「앞이 어디인지」만 필요하다(실측). 진입 카드 96pt(128px)에서 쓴다.
+ * 색: `art/style-bible.md` 색표. 전부 휘도 상한 0.5253 아래이고 블록 색상과 30° 이상 떨어져 있다
+ * (배는 마젠타 305~321°, 블록에 마젠타가 없어서 배가 블록으로 안 읽힌다. 캐노피만 청록 170°).
+ * ───────────────────────────────────────────────────────────── */
+const SHIP_MAP = [
+  '....................',
+  '....................',
+  '.........dd.........',
+  '........dddd........',
+  '........dddd........',
+  '.......ffccff.......',
+  '......ffccccff......',
+  '......ffccccff......',
+  '......fffoofff......',
+  '......fffoofff......',
+  '......ffffffff......',
+  '......ffffffff......',
+  '.......ffffff.......',
+  '.......ffffff.......',
+  '........ffff........',
+  '........tttt........',
+  '........tttt........',
+  '.........tt.........',
+  '....................',
+  '....................'
+];
+const SHIP_PAL = { f:'#c94bbd', fh:'#ef7ae0', c:'#0bcaaa', d:'#e05ccd', t:'#ff8ad6' };
+/* 코어만 등급을 말한다 — 「레벨별」이 아니라 `S.grade` 3단이다(배에는 레벨이 없다). */
+const CORE_GLOW = ['#ff5df0', '#ff86f4', '#ff9cf5'];
+function coreGlow(){ return CORE_GLOW[Math.max(0, Math.min(2, (S.grade||1)-1))]; }
+
+/* 지도를 상자 크기에 맞춰 찍는다. 프레임 위쪽 모서리 한 줄만 하이라이트 — 빛은 위에서 온다. */
+function drawShipSprite(g, box){
+  const n = SHIP_MAP.length, px = box / n;
+  g.imageSmoothingEnabled = false;
+  const topF = [];                       // 열마다 제일 위의 프레임 픽셀
+  for(let x=0;x<n;x++){ topF[x] = -1;
+    for(let y=0;y<n;y++) if(SHIP_MAP[y][x]==='f'){ topF[x]=y; break; } }
+  for(let y=0;y<n;y++) for(let x=0;x<n;x++){
+    const ch = SHIP_MAP[y][x];
+    if(ch==='.') continue;
+    g.fillStyle = ch==='o' ? coreGlow()
+                : (ch==='f' && y===topF[x]) ? SHIP_PAL.fh
+                : SHIP_PAL[ch];
+    g.fillRect(Math.round(x*px), Math.round(y*px), Math.ceil(px), Math.ceil(px));
+  }
+}
+
+
 function buildPlanet(idx){
   const d = planetDef(idx);
   const C = d.cols, R = d.rows;
@@ -454,7 +562,14 @@ const DEF = {
   lv:{drill:1}, own:['drill'],
   slots:['drill',null,null],
   pp:0, perk:{slot:0,dmg:0,cr:0,off:0},
-  runs:0, cleared:{}, t:0
+  runs:0, cleared:{}, t:0,
+  /* 기체 등급과 꾸미기 파츠 — 환생해도 안 날아간다.
+   * `doPrestige()` 의 리셋 목록에 **안 넣었기 때문에** 자동으로 살아남는다. 살리는 코드를 따로 쓰지 않는다.
+   * ⚠️ `load()` 는 얕은 병합이라 `parts` **안쪽** 새 부위 키에는 기본값이 안 생긴다.
+   *    읽을 땐 항상 `S.parts[k] || null`. 중첩 기본값을 믿지 않는다.
+   * 부위 키 9개(등급과 무관하게 전부 존재, 등급은 「어느 키를 그리나」만 제한):
+   *   drill canopy core frame thruster (MK-I) · wing trim (MK-II) · claw ring (MK-III) */
+  grade:1, parts:{}
 };
 let S = load();
 function load(){
@@ -519,6 +634,10 @@ let sawA=0;
 let runCR=0, goalTimer=0, bestChain=0, lastChain=0;
 let cleared=false, failed=false;
 let autoNext=0, autoRetry=0;
+/* 출격 카드 상태 — ⚠️ 여기 둬야 한다. 최초 `go()` 가 스크립트 끝에서 불리는데
+ * 카드 함수 블록이 그보다 뒤라, 아래에 두면 `cardPrevOwn` 이 TDZ 로 터진다. */
+let cardT = 0;            // 자동 확정까지 남은 초
+let cardPrevOwn = 0;      // 직전 보유 수 — (a') 는 「보유가 늘었나」로만 본다
 
 function resize(){
   DPR=Math.min(2, window.devicePixelRatio||1);
@@ -547,16 +666,8 @@ function blockPaint(i){
   const t=P.type[i];
   if(t===EMPTY) return null;
   const f = Math.max(0.18, P.hp[i]/P.hp0[i]);
-  switch(t){
-    case GOLD:  return 'rgba(255,197,82,'+(0.35+0.65*f)+')';
-    case BOOM:  return 'rgba(255,106,61,'+(0.42+0.58*f)+')';
-    case ARMOR: return 'rgba(125,138,168,'+(0.34+0.66*f)+')';
-    case CORE:  return 'rgba(199,125,255,'+(0.40+0.60*f)+')';
-    default: {
-      const d = 0.30 + 0.70*f;
-      return 'rgba(74,127,212,'+d+')';
-    }
-  }
+  const p = palOf(t);
+  return 'rgba('+p.board+','+p.a(f)+')';
 }
 function paintCell(i){
   const x=i%P.cols, y=(i-x)/P.cols;
@@ -594,7 +705,7 @@ function hit(i, dmg, depth){
   S.cr += got; runCR += got;
   let n = 1;
   burst(gx(i), gy(i), t);
-  if(t===GOLD || t===CORE) pops.push({x:gx(i),y:gy(i),v:'+'+fmt(got),c:t===CORE?'#c77dff':'#ffc552',l:1});
+  if(t===GOLD || t===CORE) pops.push({x:gx(i),y:gy(i),v:'+'+fmt(got),c:palOf(t).burst,l:1});
 
   if(t===CORE) checkGoal('core');
   // 마지목 블록은 여기서 바로 트집는다. 루프의 주기 검사만 믿으면
@@ -616,8 +727,7 @@ function hit(i, dmg, depth){
 
 function burst(x,y,t){
   if(parts.length>260) return;
-  const c = t===GOLD?'#ffc552' : t===BOOM?'#ff6a3d' : t===CORE?'#c77dff'
-          : t===ARMOR?'#7d8aa8' : '#8ab6ff';
+  const c = palOf(t).burst;
   const k = t===BOOM?7:3;
   for(let i=0;i<k;i++)
     parts.push({x,y,vx:(Math.random()-.5)*110,vy:(Math.random()-.5)*110,l:0.42,c});
@@ -833,7 +943,7 @@ function frame(ts){
   if(!last) last=ts;
   let dt=(ts-last)/1000; last=ts;
   if(dt>0.25) dt=0.25;            // 탭 전환 후 한꺼번에 몰아치는 것 방지
-  try{ step(dt); draw(); }
+  try{ step(dt); cardTick(dt); draw(); }
   catch(e){
     // 루프가 한 번 죽으면 게임이 통째로 멈춘다. 조용히 죽는 게 제일 나쁘다.
     running=false;
@@ -977,8 +1087,7 @@ function drawMini(){
   const dx=(54-P.cols*s)/2, dy=(54-P.rows*s)/2;
   for(let y=0;y<P.rows;y++) for(let x=0;x<P.cols;x++){
     const t=P.type[y*P.cols+x]; if(t===EMPTY) continue;
-    mctx.fillStyle = t===GOLD?'#ffc552' : t===BOOM?'#ff6a3d' : t===ARMOR?'#7d8aa8'
-                   : t===CORE?'#c77dff' : '#3b6bb5';
+    mctx.fillStyle = palOf(t).map;
     mctx.fillRect(dx+x*s, dy+y*s, Math.max(1,s), Math.max(1,s));
   }
 }
@@ -1016,8 +1125,10 @@ function drawList(){
     const c = wCost(w.id);
     const can = S.cr>=c;
     const d = wDmg(w.id)*a;
-    h+='<div class="w'+(a>1?' aff':'')+'">'
-     + '<div class="wbar" style="width:'+Math.min(100,(S.cr/c*100))+'%"></div>'
+    /* 미장착 무기는 피해에 1도 기여하지 않는다(953행) — 「지금 사라」 신호를 그리면
+       플레이어 돈을 버리게 만든다(실측 35~38%). 차오름·상성 반전은 장착된 것에만 그린다. */
+    h+='<div class="w'+(eq&&a>1?' aff':'')+(eq?'':' bench')+'">'
+     + (eq?'<div class="wbar" style="width:'+Math.min(100,(S.cr/c*100))+'%"></div>':'')
      + '<div class="wi">'+w.ic+'</div><div class="wm">'
      + '<div class="wn">'+w.name+' <span style="color:var(--dim);font-weight:400">Lv.'+lv+'</span>'
      + (a>1?'<span class="tag">×'+a.toFixed(1)+'</span>':'')
@@ -1029,6 +1140,7 @@ function drawList(){
 }
 
 /* 클릭 처리 — 목록을 다시 그려도 살아남게 위임으로 받는다. */
+$('card').onclick = sheetOpen;     // 카드를 누르면 호출 시트가 열린다(자동 확정은 4초).
 $('wlist').addEventListener('click', e=>{
   const bu=e.target.closest('[data-u]'), bb=e.target.closest('[data-b]');
   if(bu){
@@ -1038,6 +1150,7 @@ $('wlist').addEventListener('click', e=>{
     const k=S.slots.indexOf(null);
     if(k>=0 && k<slotCount()) S.slots[k]=id;
     save(); drawUI(); toast(WBY[id].name+' 해제');
+    cardMaybe();          // (a') 보유가 늘어 벤치가 새로 생겼나
   } else if(bb){
     const id=bb.getAttribute('data-b'), c=wCost(id);
     if(S.cr<c){ toast('크레딧이 '+fmt(c-S.cr)+' 모자라다'); return; }
@@ -1072,6 +1185,9 @@ function closeOv(){ $('ov').classList.remove('on'); pickSlot=-1; }
 $('ovx').onclick=closeOv;
 
 $('ovb').addEventListener('click', e=>{
+  if(e.target.closest('#sheetGo')){ closeOv(); return; }
+  const te=e.target.closest('[data-eq]');
+  if(te){ sheetEquip(te.getAttribute('data-eq')); return; }
   const pk=e.target.closest('[data-pick]');
   if(pk && pickSlot>=0){
     const id=pk.getAttribute('data-pick');
@@ -1110,7 +1226,7 @@ $('bMenu').onclick=()=>{
     const s=Math.min(34/p.cols,34/p.rows), dx=(38-p.cols*s)/2, dy=(38-p.rows*s)/2;
     for(let y=0;y<p.rows;y++) for(let x=0;x<p.cols;x++){
       const t=p.type[y*p.cols+x]; if(t===EMPTY) continue;
-      g.fillStyle = t===GOLD?'#ffc552':t===BOOM?'#ff6a3d':t===ARMOR?'#7d8aa8':t===CORE?'#c77dff':'#3b6bb5';
+      g.fillStyle = palOf(t).map;
       g.fillRect(dx+x*s,dy+y*s,Math.max(1,s),Math.max(1,s));
     }
   });
@@ -1166,7 +1282,7 @@ function buyPerk(k){
   const c=p.c(l);
   if(S.pp<c){ toast('⊕ '+(c-S.pp)+' 모자라다'); return; }
   S.pp-=c; S.perk[k]=l+1;
-  if(k==='slot'){ while(S.slots.length<BAL.slotsMax) S.slots.push(null); }
+  if(k==='slot'){ while(S.slots.length<BAL.slotsMax) S.slots.push(null); cardMaybe(); }
   save(); $('bPrs').onclick(); drawUI();
   toast(p.n+' → Lv.'+(l+1));
 }
@@ -1192,7 +1308,7 @@ $('bHelp').onclick=()=>{
 · 빽빽한 덩어리 → <b>연쇄</b><br>
 화면 오른쪽 위에 그 행성에 강한 무기가 써 있다.</p></div>
 <div class="card"><h4>블록</h4><p>
-<span style="color:#4a7fd4">■</span> 일반<br>
+<span style="color:var(--rock)">■</span> 일반<br>
 <span style="color:var(--gold)">■</span> 금 — 크레딧 12배<br>
 <span style="color:var(--boom)">■</span> 폭발 — 깨지면 둘레를 즉사시킨다. <b>줄로 묻혀 있어서 한 방이 수십 칸을 날린다.</b> 박격포로 노려라<br>
 <span style="color:var(--armor)">■</span> 장갑 — 9배 단단하다<br>
@@ -1223,6 +1339,7 @@ function go(i){
   ship.vx=0; ship.vy=0;
   save(); drawUI();
   toast('🪐 '+P.def.n+'\n'+P.def.sub+'\n목표 · '+goalLabel(g).replace('목표 · ',''));
+  cardMaybe();            // (b') 이번 행성 상성 무기를 보유했는데 미장착인가
 }
 
 /* 자리 비움 정산 */
@@ -1256,8 +1373,129 @@ go(S.planet||0);
 requestAnimationFrame(frame);
 
 // 테스트에서 안을 들여다볼 수 있게 열어둔다.
-window.CB={ get P(){return P}, get S(){return S}, BAL, WEAPONS, buildPlanet, fmt, go, hit,
-            wDmg, wCost, planetDef, nearest, fire, rngOf };
+/* ─────────────────────────────────────────────────────────────
+ * 출격 카드 (진입) — 트리거 (a')(b') · 상성 줄 네 모습 · 4초 자동 확정
+ * 발동 조건은 「장착으로 고칠 수 있는 게 있을 때만」이다:
+ *   (a') 해제·슬롯 퍽으로 **보유가 늘어** 벤치가 새로 생겼다
+ *   (b') 이번 행성의 상성 지정 무기를 **보유했는데 장착 안 됐다**
+ * 교체로 밀려난 무기는 (a')를 안 켠다 — 1초 전에 직접 고른 결과를 새 문제로 알리지 않는다.
+ * ───────────────────────────────────────────────────────────── */
+/* 상성 줄 네 모습. 「전용 형식」이 아니라 한 줄의 네 모습이다.
+ *   상성없음   → 줄 자체가 없다
+ *   미보유     → 이름 + 배수
+ *   보유·미장착 → 이름 + 배수 + 「지금값 → 끼웠을 때」  ← 화살표는 여기에만
+ *   이미 장착   → 이름 + 배수 + 적용 결과, 금색 표식
+ * ⚠️ 배수 단독 표기 금지 — 반드시 적용 결과와 같이 (style-bible 1.6). */
+function affLineFor(id, withName){
+  const aff = P && P.def.aff || {};
+  const a = aff[id];
+  if(!a || a <= 1) return null;                 // 상성없음 → 줄 자체가 없다
+  const w = WBY[id]; if(!w) return null;
+  const nm = withName === false ? '' : w.name+' ';
+  const mul = '×'+a.toFixed(1);
+  const owned = S.own.indexOf(id)>=0, eq = S.slots.indexOf(id)>=0;
+  if(!owned) return { st:'unowned', html:nm+mul };
+  const now = wDmg(id), hit = now*a;
+  if(eq) return { st:'equipped', html:'<span class="eq">◆ '+nm+mul+'  '+fmt(hit)+'/s</span>' };
+  return { st:'bench', html:nm+mul+'  '+fmt(now)+' → '+fmt(hit) };
+}
+function cardAffLine(){
+  const ks = Object.keys(P && P.def.aff || {});
+  return ks.length ? affLineFor(ks[0]) : null;
+}
+
+/* (b') 이번 행성 상성 무기를 보유했는데 미장착인가 */
+function cardNeedsSwap(){
+  const l = cardAffLine();
+  return !!l && l.st === 'bench';
+}
+/* (a') 보유가 늘어 벤치가 새로 생겼나 */
+function cardNewBench(){
+  const n = slotCount();
+  return S.own.length > cardPrevOwn && S.own.length > n;
+}
+
+function cardShow(){
+  const l = cardAffLine();
+  $('cardAff').innerHTML = l ? l.html : '';
+  drawCardShip();
+  $('card').classList.add('on');
+  cardT = 4;
+}
+function cardHide(){ $('card').classList.remove('on'); cardT = 0; }
+
+/* 카드 안의 배 — 96pt(128px) 상자. 격자 위 배와 같은 삼각형을 키워서 쓴다.
+ * ⚠️ 파츠(부위 9개)는 비트맵이 확정되면 여기서 겹쳐 그린다. `S.parts[k] || null` 로 읽는다. */
+function drawCardShip(){
+  const c = $('cardShip'); if(!c || !c.getContext) return;
+  const g = c.getContext('2d');
+  g.clearRect(0,0,128,128);
+  drawShipSprite(g, 128);       // 96pt = 128px. 1스프라이트px = 6.4css px(DPR2 면 12.8기기px)
+}
+
+/* 매 프레임 호출 — 4초 뒤 스스로 확정한다 */
+function cardTick(dt){
+  if(cardT <= 0) return;
+  cardT -= dt;
+  if(cardT <= 0) cardHide();
+}
+/* 발동 판정. 보유 변화와 행성 요구 변화를 둘 다 본다 — 겹치지도 비지도 않는다. */
+function cardMaybe(){
+  const fire = cardNewBench() || cardNeedsSwap();
+  cardPrevOwn = S.own.length;
+  if(fire) cardShow();
+}
+
+/* ─────────────────────────────────────────────────────────────
+ * 호출 시트 — **플레이어가 연다.** 자동 확정 없고 전체 높이를 쓴다.
+ * 진입 카드와 권한이 갈리는 이유: 진입 카드는 부르지도 않았는데 떠서 4초 뒤 스스로 확정하므로
+ * 격자를 덮으면 동의 없이 가린 것이 된다. 시트는 **열겠다고 눌러서** 열리므로 가려도 된다.
+ * ⚠️ 2열 고정. 3열 금지 — 3열 타일 안쪽은 104/81/117px 이라 상성 줄(129px)이 세 화면 전부 잘린다(실측).
+ * ───────────────────────────────────────────────────────────── */
+function sheetHtml(){
+  const n = slotCount();
+  let h = '<div class="sheet">';
+  for(const w of WEAPONS){
+    const id = w.id;
+    const owned = S.own.indexOf(id)>=0, eq = S.slots.indexOf(id)>=0;
+    const l = affLineFor(id, false);
+    h += '<div class="tile'+(eq?' eq':'')+(owned&&!eq?' bench':'')+'" data-eq="'+id+'">'
+       + '<div class="th"><span class="ti">'+w.ic+'</span><span class="tn">'+w.name+'</span></div>'
+       + '<div class="tl">'+(owned ? 'Lv.'+(S.lv[id]||0)+' · '+fmt(wDmg(id)*affOf(id))+'/s'
+                                   : '잠김 · '+fmt(wUnlockCost(id))+' CR')+'</div>'
+       + '<div class="ta">'+(l ? l.html : '&nbsp;')+'</div></div>';
+  }
+  h += '</div>';
+  return h + '<div class="card"><p>슬롯 '+n+'칸. 누르면 장착한다 — 꽉 차 있으면 제일 약한 것과 바꾼다.</p></div>'
+     + '<button class="big" id="sheetGo">출격</button>';
+}
+function sheetOpen(){ cardHide(); openOv('무기 고르기', sheetHtml()); }
+/* 누른 무기를 장착한다. 빈 칸이 있으면 거기, 없으면 **제일 약한 장착분**과 바꾼다.
+ * ⚠️ 게임의 해제 경로는 빈 칸에만 넣는다 — 교체는 **플레이어가 직접 고를 때만** 일어난다. */
+function sheetEquip(id){
+  if(S.own.indexOf(id)<0) return;
+  const n = slotCount();
+  if(S.slots.indexOf(id)>=0) return;
+  const k = S.slots.indexOf(null);
+  if(k>=0 && k<n){ S.slots[k]=id; }
+  else{
+    let worst=-1, wd=Infinity;
+    for(let i=0;i<n;i++){ const s2=S.slots[i]; if(!s2) continue; const d=wDmg(s2)*affOf(s2); if(d<wd){wd=d;worst=i;} }
+    if(worst>=0) S.slots[worst]=id;
+  }
+  save(); drawUI(); $('ovb').innerHTML = sheetHtml();
+}
+
+/* 계측 하네스가 쓰는 창구. ⚠️ 환생·퍽을 여기 내놓는 이유: 안 내놓으면 도구가 공식을
+ * **옮겨 적어야** 하고, 옮긴 값은 원본이 바뀌어도 안 따라온다. 베끼지 말고 이걸 부를 것. */
+window.CB={ get P(){return P}, get S(){return S}, get ship(){return ship}, BAL, WEAPONS,
+            buildPlanet, fmt, go, hit,
+            wDmg, wCost, planetDef, nearest, fire, rngOf,
+            PERKS, ppGain, doPrestige, buyPerk,
+            cardAffLine, affLineFor, cardNeedsSwap, cardNewBench, cardShow, cardHide, cardMaybe,
+            sheetOpen, sheetEquip, sheetHtml,
+            SHIP_MAP, SHIP_PAL, CORE_GLOW, coreGlow, drawShipSprite,
+            get cardT(){return cardT} };
 </script>
 </body>
 </html>
