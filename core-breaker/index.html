@@ -605,6 +605,32 @@ const CORE_GROW = [
 function coreGrow(){ return CORE_GROW[Math.max(0, Math.min(2, (S.grade||1)-1))]; }
 function coreCells(){ return 4 + coreGrow().length; }   // 칸 수는 위 표가 정한다 — 여기 숫자를 다시 적지 않는다(한 번 어긋났다). 지도의 2×2 가 바닥
 
+/* 🔴 등급 실루엣 — **비어 있는 자리다. 비트맵이 들어오면 여기만 채운다.** (2026-12-15, 토니 지적 `3887`)
+ * 문제: 토니가 진열에서 「마크 1·2·3이 겉보기 똑같고 색도 같다」고 했고 **재보니 맞다.**
+ *   등급이 바꾸는 건 코어 면적 4→8→12칸뿐이고, 그건 진열 캔버스(56px/20칸 = 한 칸 2.8px)에서
+ *   **바뀜 화소가 캔버스의 2.0%** 다. 색은 `SHIP_PAL` 한 벌뿐이라 **정말 같은 색**이다.
+ * 🔑 **색으로 가르지 않는다** — 규칙집 6색 제한·휘도 상한 0.5253 에 걸리고, **캐노피 도색이 이미 색 축을 쓴다**
+ *   (한 자리가 두 가지를 말하게 된다). ⇒ **실루엣**으로 가른다. `GRADES` 설명이 이미 그렇게 쓰여 있다:
+ *   **MK-II 는 날개·트림, MK-III 는 집게·고리.** 「등급이 무엇을 붙이나」는 정해져 있고 **비트맵만 없다.**
+ * 📌 모양은 내가 정하지 않는다 — 주문서 `art/orders/2026-12-15-core-breaker-등급-실루엣.md` 로 아디에게 넘겼다.
+ *
+ * 칸 형식: `[x, y, 색키]`. 색키는 `SHIP_PAL` 의 키(`f` 선체 · `fh` 밝은 모서리 · `fl` 어두운 띠 · `c` 캐노피 ·
+ *   `d` 드릴 · `t` 분사)이고 `'o'` 는 코어다. 좌표는 `SHIP_MAP` 과 같은 20×20, 위가 앞이다.
+ * ⚠️ **선체 바깥(`.`)에 찍을 수 있다** — 그게 핵심이다. 실루엣이 갈리려면 외곽선이 달라져야 하고,
+ *   안쪽만 칠하면 코어 면적 때와 같은 「측정기에서만 통과하는」 변화가 된다.
+ * ⚠️ 여기 찍은 칸은 **프레임 하이라이트(`topF`/`botF`)를 안 받는다** — 그건 `SHIP_MAP` 의 열만 센다.
+ *   밝은 모서리가 필요하면 그 칸을 `'fh'` 로 직접 적는다.
+ * ⚠️ 노즈(앞 5행)가 **위에 덮는다.** 0~4행에 실루엣을 넣으면 무기 그림과 다툰다.
+ * ⚠️ 좌우 대칭은 **직접 적는다** — `symY` 는 벡터 폴리곤용이고 이 표는 지도 좌표다.
+ * ✅ 지금은 세 칸 다 비어 있어서 **그리는 결과가 공개본과 한 화소도 다르지 않다.** */
+const GRADE_ART = [
+  [],   // MK-I  드릴러  : 기본 실루엣 그대로 (추가 없음)
+  [],   // MK-II 인터셉터: 날개 · 트림 ← 아디 주문 대기
+  []    // MK-III 크랩   : 집게 · 고리 ← 아디 주문 대기
+];
+function gradeArt(){ return GRADE_ART[Math.max(0, Math.min(GRADE_ART.length-1, (S.grade||1)-1))]; }
+function gradeArtCells(){ return gradeArt().length; }   // 검사가 「등급이 실제로 붙인 칸 수」를 셀 때 쓴다
+
 /* ─── 보드 위 MK-I 드릴러 (TG-08 경유 Fable 사양, 2026-12-14) ──────────────────────
  * 전에는 마젠타 삼각 와이어프레임이었고 **커서로 읽혔다.** 토니 지시로 교체.
  * ⚠️ **픽셀 지도가 아니라 벡터다.** 20×20 `SHIP_MAP`을 줄이면 s=5에서 지도 1px이
@@ -667,6 +693,10 @@ function drawShipSprite(g, box){
     for(let y=n-1;y>=0;y--) if(SHIP_MAP[y][x]==='f'){ botF[x]=y; break; } }
   const grow = coreGrow();
   const grown = (x,y) => { for(const q of grow) if(q[0]===x && q[1]===y) return true; return false; };
+  /* 등급 실루엣 — `GRADE_ART` 가 비어 있으면 아무것도 바꾸지 않는다(공개본과 화소 동일).
+   * 선체 바깥(`.`) 칸까지 칠할 수 있어야 외곽선이 갈린다 — 아래 루프의 `'.'` 건너뛰기보다 먼저 본다. */
+  const gart = gradeArt();
+  const gartAt = (x,y) => { for(const q of gart) if(q[0]===x && q[1]===y) return q[2]; return null; };
   const isCore = (x,y) => (y>=0 && y<n && x>=0 && x<n) && (SHIP_MAP[y][x]==='o' || grown(x,y));
   /* 코어 바깥선 한 칸을 **프레임 어두운 톤**으로 두른다 (TG-08 판정 `ws:28b132f` 후속, 2026-12-14 밤).
    * 🔑 **필요했던 건 새 색이 아니라 경계다.** 내가 「둘레용 톤 하나를 달라」고 넘겼는데 그쪽 실측이 더 정확했다:
@@ -690,7 +720,7 @@ function drawShipSprite(g, box){
     /* 등급이 올린 코어 칸은 프레임을 **덮어쓴다** — 면적 사다리(`CORE_GROW`). 노즈보다는 아래에 둔다. */
     const ch = (y < nose.length && nose[y][x] === 'd') ? 'd'
              : grown(x,y) ? 'o'
-             : SHIP_MAP[y][x];
+             : (gartAt(x,y) || SHIP_MAP[y][x]);
     if(ch==='.') continue;
     g.fillStyle = ch==='o' ? coreGlow()
                 : isEdge(x,y) ? SHIP_PAL.fl
@@ -2435,6 +2465,7 @@ window.CB={ get P(){return P}, get S(){return S}, get ship(){return ship}, BAL, 
             PAINTS, PAINT_DEF, PAINT_COST, paintDef, paintOwned, canopyColor, pickPaint, paintHtml,
             shopHtml, shopOpen, buyPart, buyGrade,
             SHIP_MAP, SHIP_PAL, CORE_COLOR, coreGlow, CORE_GROW, coreGrow, coreCells,
+            GRADE_ART, gradeArt, gradeArtCells,
             drawShipSprite, NOSE_MAP, noseOf,
             BOARD_TAIL, BOARD_BELL, BOARD_BODY, BOARD_NOSE, BOARD_NECK, BOARD_CAN, BOARD_CORE, shipPoly,
             stampStats, crackStage, paintCell, repaintAll, get stampTier(){return stampTier},
