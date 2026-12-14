@@ -36,6 +36,7 @@ body{display:flex;flex-direction:column;overflow:hidden}
 #topC{flex:1 1 auto;text-align:center;min-width:0}
 #cr{font-size:25px;font-weight:700;letter-spacing:-.5px;line-height:1.1}
 #crs{font-size:11px;color:var(--ok)}
+#frag{font-size:11px;color:var(--gold)}
 #topR{flex:0 0 auto;text-align:right;font-size:10.5px;color:var(--dim);line-height:1.45}
 #mini{width:54px;height:54px;border:1px solid var(--line);border-radius:7px;background:#04050a;display:block;margin-left:auto}
 #pname{color:var(--ink);font-size:11.5px;font-weight:700}
@@ -154,6 +155,7 @@ kbd{background:#141c30;border:1px solid var(--line);border-radius:4px;padding:1p
   <div id="topC">
     <div id="cr">0 CR</div>
     <div id="crs">—</div>
+    <div id="frag">🔩 0 조각</div>
   </div>
   <div id="topR">
     <canvas id="mini" width="54" height="54"></canvas>
@@ -205,6 +207,11 @@ const BAL = {
   crGrow: 1.34,          // 행성당 크레딧 배율
   goldCr: 12,            // 금 블록 크레딧 배수
   goldHp: 1.6,
+  /* 부품 조각 — 토니 승인(2026-12-14, 아트디렉터 방). 금·코어 블록에서만 떨어진다.
+   * 코어는 확정 1, 금은 확률. 환전 경로를 안 만든 건 의도다 — 크레딧과 서로 바꿀 수 있으면
+   * 「조각이 모자라면 크레딧으로 산다」가 생겨서 재화를 하나 더 둔 이유가 없어진다. */
+  fragGold: 0.05,       // 금 블록 하나당 조각이 떨어질 확률
+  fragCore: 1,          // 코어 블록은 확정 지급
   armorHp: 9,            // 장갑 블록 체력 배수
   coreHp: 26,
   boomDmg: 9999,         // 폭발이 이웃에 주는 피해(사실상 즉사)
@@ -629,7 +636,11 @@ const DEF = {
    *    읽을 땐 항상 `S.parts[k] || null`. 중첩 기본값을 믿지 않는다.
    * 부위 키 9개(등급과 무관하게 전부 존재, 등급은 「어느 키를 그리나」만 제한):
    *   drill canopy core frame thruster (MK-I) · wing trim (MK-II) · claw ring (MK-III) */
-  grade:1, parts:{}
+  grade:1, parts:{},
+  /* 부품 조각 보유량. 위 둘과 같은 이유로 환생에서 살아남는다.
+   * `load()` 의 얕은 병합은 **맨 위 키에는** 기본값을 준다 — 조각이 없던 옛 저장본도 0으로 시작한다.
+   * (기본값이 안 생기는 건 `parts` 처럼 **안쪽** 키다.) */
+  frag:0
 };
 let S = load();
 function load(){
@@ -766,6 +777,13 @@ function hit(i, dmg, depth){
   let n = 1;
   burst(gx(i), gy(i), t);
   if(t===GOLD || t===CORE) pops.push({x:gx(i),y:gy(i),v:'+'+fmt(got),c:palOf(t).burst,l:1});
+
+  // 부품 조각. **토스트를 안 띄운다** — 획득은 사건이 아니라 누적이고(TG-08 판정),
+  // 금 블록은 흔해서 알림으로 깔면 격자가 알림에 덮인다. 상단바 카운터가 상시로 들고 있다.
+  if(t===GOLD || t===CORE){
+    const fr = t===CORE ? BAL.fragCore : (Math.random() < BAL.fragGold ? 1 : 0);
+    if(fr) S.frag += fr;
+  }
 
   if(t===CORE) checkGoal('core');
   // 마지목 블록은 여기서 바로 트집는다. 루프의 주기 검사만 믿으면
@@ -1122,6 +1140,8 @@ function drawUI(){
   $('cr').textContent = fmt(S.cr)+' CR';
   let dps=0; for(const id of S.slots) if(id) dps += wDmg(id)*affOf(id);
   $('crs').textContent = '파괴력 '+fmt(dps)+'/s';
+  // 0 이어도 숨기지 않는다. 숨기면 「생겼다 사라지는 것」이 되어 다시 알림이 된다.
+  $('frag').textContent = '🔩 '+fmt(S.frag)+' 조각';
   if(!P) return;
   $('pname').textContent = P.def.n;
   $('prog').textContent = fmt(P.total-P.left)+' / '+fmt(P.total);
