@@ -593,17 +593,33 @@ function coreCells(){ return 4 + coreGrow().length; }   // 칸 수는 위 표가
  * ⚠️ 좌표는 **`s` 배수**다. 고정 px를 박지 않는다 — 2px는 cell 14에서 8%, cell 3에서 40%다.
  * **+X가 앞**이다(기존 `ctx.rotate(ship.a)` 그대로). 원점은 **길이 중앙**(−0.85~+0.85) —
  *   사격선과 톱날 고리가 원점 기준이라 거기 맞춘다. 앞끝이 예전보다 0.15s 덜 나간다.
- * 단계는 규칙집 2.1-b 칸 단계표와 **같은 경계**다: cell≥10 전부 / 6~9 꼬리만 화염색 / ≤5 외곤만.
+ * 단계는 규칙집 2.1-b 칸 단계표와 **같은 경계**다: cell≥10 전부 / 6~9 분사색 + 목 띠 + 홈 한 줄 / ≤5 외곽만.
  * 팔레트는 진입 카드 20×20과 **같은 값**이다 — 두 자리가 다른 기체로 보이면 실패다.
  * 📌 사양은 코어 색을 등급1 값으로 고정하라고 했고, 지금은 **`coreGlow()` 자체가 상수**다 —
  *   등급은 색이 아니라 **면적**으로 말한다(`CORE_GROW`). 둘이 같은 소리라 보드와 카드가 안 갈라진다.
  *   지금은 등급 1이라 값이 같고, 「코어만 등급을 말한다」가 카드와 보드에서 갈라지지 않는다. */
 const symY = up => up.concat(up.slice().reverse().map(q => [q[0], -q[1]]));
-const BOARD_TAIL = symY([[-0.85,0.18],[-0.50,0.18]]);
-const BOARD_BODY = symY([[-0.55,0.49],[-0.48,0.55],[0.08,0.55],[0.53,0.29],[0.85,0.10]]);
-const BOARD_NOSE = symY([[0.53,0.29],[0.85,0.10]]);
-const BOARD_CAN  = symY([[0.18,0.27],[0.50,0.15]]);
-const BOARD_CORE = symY([[-0.06,0.11],[0.16,0.11]]);
+/* 🔴 2026-12-14 실루엣 재작업 — 토니 폰에서 **「립스틱 한 조각」**으로 읽혔다.
+ *   원인은 색이 아니라 **외곽선**이다: 선체가 코끝까지 한 번에 좁아지는 탄환이었고(어깨가 없다),
+ *   코끝이 뭉툭했고(반폭 0.10s), 꼬리가 선체보다 좁은 **곧은 막대**였다 = 통 + 심.
+ *   ⇒ 세 군데를 외곽선에서 가른다. 색은 하나도 안 늘렸다(3.4 — 여섯 색이 꽉 찼다).
+ *     ① **어깨**: 선체는 x=0.30에서 반폭 0.40으로 끝나고 드릴은 반폭 0.25에서 시작한다 — 0.15s 단차.
+ *     ② **드릴**: 길이의 1/3, 끝이 뾰족하다(반폭 0.03s). 홈 두 줄 + 목 띠가 「돌아가는 날」로 읽힌다.
+ *     ③ **노즐**: 종 모양으로 **벌어지고**(0.19 → 0.29s) 그 뒤로 분사가 **좁아진다**. 막대는 손잡이다.
+ *        ⚠️ 첫 판은 벌어진 삼각 하나였고 **물고기 꼬리**로 읽혔다 — 벌어진 채 끝나면 지느러미다.
+ *        종(어두운 톤)과 분사(밝은 톤)를 갈라 「벌어졌다 좁아지는」 두 마디로 만들었다. 분사는 진입 카드 꼬리와 같은 모양이다.
+ *   길이 1.7s(−0.85~+0.85)·폭 1.1s 는 **그대로**다 — 가려지는 칸 수(3.3, `ship-occlusion.cjs`)가 안 움직인다.
+ *   ⚠️ 날개·포드를 달지 않았다. 그건 MK-II 가 여는 부위(`wing`)라 MK-I 이 먼저 쓰면 등급 신호를 훔친다. */
+const BOARD_TAIL = symY([[-0.85,0.09],[-0.68,0.21]]);
+const BOARD_BELL = symY([[-0.72,0.29],[-0.56,0.19]]);
+const BOARD_BODY = symY([[-0.58,0.50],[-0.53,0.55],[-0.16,0.55],[0.12,0.40],[0.30,0.40],[0.30,0.25],[0.42,0.20]]);
+const BOARD_NOSE = symY([[0.34,0.25],[0.85,0.03]]);
+const BOARD_NECK = symY([[0.28,0.31],[0.36,0.31]]);
+const BOARD_CAN  = symY([[-0.10,0.27],[0.16,0.21]]);
+const BOARD_CORE = symY([[-0.40,0.12],[-0.20,0.12]]);
+/* 드릴 홈 — 원뿔 위의 가로 띠. 원뿔 반폭을 그대로 따라가야 외곽선 밖으로 안 샌다. */
+const noseHalf = x => 0.25 + (x-0.34)/(0.85-0.34)*(0.03-0.25);
+const noseBand = (x, w) => symY([[x, noseHalf(x)],[x+w, noseHalf(x+w)]]);
 function shipPoly(g, s, p, col){
   g.fillStyle = col; g.beginPath();
   p.forEach((q,i) => i ? g.lineTo(q[0]*s, q[1]*s) : g.moveTo(q[0]*s, q[1]*s));
@@ -913,7 +929,42 @@ function layout(){
   lctx = layer.getContext('2d');
   lctx.setTransform(DPR,0,0,DPR,0,0);
   lctx.imageSmoothingEnabled=false;
+  buildStamps();
   repaintAll();
+  paintSky();
+}
+
+/* ─── 바탕 — 별 몇 점 (2026-12-14) ───────────────────────────────────────────────
+ * 격자 밖이 순수 검정이라 행성이 「빈 화면 위의 도형」으로 떠 있었다. 별을 깔되 **격자와 경쟁하지 않게** 셋을 건다:
+ *   ① **블록이 한 번이라도 있던 칸과 그 둘레에는 안 찍는다.** 반투명한 빈사 칸 뒤로 별이 비치면 알파(=체력)가
+ *      한 화소만큼 거짓말을 하고, 다 캔 자리에 남은 점은 **「덜 캔 블록」**으로 읽힌다(목표가 「전부 캐기」다).
+ *   ② **안 움직인다.** 반짝임·흐름 없음 — 눈은 움직이는 쪽으로 가고, 움직여야 할 건 배와 깨지는 칸뿐이다(2.3).
+ *   ③ **어둡다.** 제일 밝은 별(0.115)이 성한 일반 블록(0.214)의 절반이고, 대부분은 빈사 칸(0.043)보다도 어둡다.
+ * 성운·후광은 **안 깔았다** — 넓게 번지는 밝기는 ①을 지킬 수 없다(블록 뒤에 깔리면 빈사 칸이 그만큼 밝아진다).
+ * 매 프레임 비용 0: 한 번 구워 `#stage` 의 CSS 배경으로 넘긴다. 캔버스는 원래 투명하게 지우고 있었다. */
+function paintSky(){
+  const c = document.createElement('canvas');
+  if(!c.toDataURL || !stage.style) return;           // 헤드리스 하네스에는 없다
+  c.width = Math.round(VW*DPR); c.height = Math.round(VH*DPR);
+  const g = c.getContext('2d');
+  g.setTransform(DPR,0,0,DPR,0,0);
+  const rnd = rngOf(4242 + P.idx*131);
+  const pad = Math.max(2, Math.ceil(10/cell));        // 블록 자리에서 띄우는 칸 수 — 작은 칸일수록 더 띄운다
+  const n = Math.round(VW*VH/1500);
+  for(let k=0;k<n;k++){
+    const x = Math.floor(rnd()*VW), y = Math.floor(rnd()*VH), lv = rnd();
+    const cx = Math.floor((x-ox)/cell), cy = Math.floor((y-oy)/cell);
+    let near = false;
+    for(let dy=-pad; dy<=pad && !near; dy++) for(let dx=-pad; dx<=pad; dx++){
+      const xx=cx+dx, yy=cy+dy;
+      if(xx>=0 && yy>=0 && xx<P.cols && yy<P.rows && P.hp0[yy*P.cols+xx]>0){ near=true; break; }
+    }
+    if(near) continue;
+    g.fillStyle = lv<0.55 ? '#232838' : lv<0.9 ? '#394058' : '#565f7c';
+    g.fillRect(x,y,1,1);
+  }
+  stage.style.backgroundImage = 'url(' + c.toDataURL() + ')';
+  stage.style.backgroundSize = '100% 100%';
 }
 
 /* 블록 색. 체력이 닳으면 어두워져서 「거의 깨졌다」가 눈에 보인다. */
@@ -924,13 +975,174 @@ function blockPaint(i){
   const p = palOf(t);
   return 'rgba('+p.board+','+p.a(f)+')';
 }
+
+/* ─── 칸 도장 — 규칙집 2.1-b 칸 크기 단계표의 구현 (2026-12-14, 토니 「너무 멋이 없다」) ───────────
+ * 전에는 `fillRect` 한 번·색 하나였다 = 평면 단색 사각형. 단계표가 요구하는 것:
+ *   cell ≥ 10 : 2변 1px 셰이딩 + 본체 · 균열 4단계 · 칸 안 형태(종류를 **형태로** 가른다)
+ *   cell 6~9  : 1변 1px 셰이딩 · 균열 2단계 · 형태 없음(종류는 색 + **테두리 유무**)
+ *   cell ≤ 5  : 단색 채움만 — 도장을 안 만든다(`stamp=null`), 아래 `paintCell` 이 옛 경로 그대로 탄다
+ * 🔑 **칸마다 그리지 않고 미리 구워둔다.** (종류 5 × 균열 단계 × 방향 4)를 `layout()` 때 한 번 찍어두고
+ *   `paintCell` 은 `drawImage` **한 번**으로 끝낸다 — 그림이 아무리 복잡해져도 칸당 호출 수가 안 는다.
+ *   후반 무기(톱·레이저·연쇄)는 한 프레임에 수백 칸을 더럽히므로, 칸당 비용을 그림에 묶으면 폰이 죽는다.
+ * 🔑 **알파는 여전히 체력이다.** 도장은 불투명으로 굽고, 찍을 때 `globalAlpha = PAL.a(f)` 를 건다 —
+ *   `blockPaint()` 가 내던 알파와 **같은 값**이다. 셰이딩·균열·형태가 전부 그 알파 아래에서 같이 꺼진다.
+ *   균열 단계는 알파를 대신하는 게 아니라 **같은 체력을 한 번 더 말한다**(「균열 3~4단계」가 규칙집 의도).
+ * 🔑 **휘도 사다리**(금 > 코어 > 폭발 > 장갑 > 일반)는 도장의 **칸 평균**과 **최댓값** 양쪽에서 선다.
+ *   밝히는 변과 어둡히는 변을 같이 넣어 평균이 본체색 근처에 머문다. 숫자는 `CB.stampStats()` 가 구운
+ *   도장을 직접 읽어 낸다 — 손으로 적지 않는다. 톤 값을 고치면 그걸 다시 돌려라.
+ * 🔑 **칸 경계는 그대로다.** 균열은 칸 **안**에 어두운 톤으로 긋고(뚫지 않는다) 격자선과 헷갈리지 않게
+ *   **대각 계단**으로만 간다 — 수평·수직으로 칸을 가로지르는 균열은 칸 경계가 하나 더 생긴 걸로 읽힌다.
+ * 세계관(0-b): 묻힌 것은 **기계 부품**이다. 형태는 판금·축·기어·배선 계보다 — 유기물 모티프 금지.
+ *   일반 = 민판(바탕이라 물러난다) · 금 = 너트(모따기 + 축구멍) · 장갑 = 리벳 박은 판금
+ *   코어 = 축 단면(동심 고리 + 허브) · 폭발 = 방열 슬롯이 난 축전 셀 */
+const CRACK_AT = [0.75, 0.50, 0.25];          // cell ≥ 10: 이 문턱 아래로 내려갈 때마다 한 단계. 6~9 는 가운데 것만 쓴다
+const STAMP_VARS = 4;                          // 균열 방향(좌우·상하 뒤집기). 같은 금이 줄지어 서면 무늬로 읽힌다
+let stamp=null, stampU=0, stampT=0, stampTier=0, stampStages=1;
+function tone(rgb, k){                         // k>0 흰 쪽 · k<0 검은 쪽. sRGB 에서 섞는다(캔버스 합성과 같은 공간)
+  const to = k>0 ? 255 : 0, a = Math.abs(k);
+  return 'rgb(' + rgb.split(',').map(v => Math.round(+v + (to - v)*a)).join(',') + ')';
+}
+/* 계단선 — 1px 사각형으로만 찍는다. 안티에일리어싱된 선은 칸 안에서 번져 「흐린 칸」이 된다. */
+function stairLine(g, x0, y0, x1, y1){
+  let dx=Math.abs(x1-x0), dy=Math.abs(y1-y0), sx=x0<x1?1:-1, sy=y0<y1?1:-1, e=dx-dy;
+  for(;;){
+    g.fillRect(x0,y0,1,1);
+    if(x0===x1 && y0===y1) break;
+    const e2=2*e;
+    if(e2>-dy){ e-=dy; x0+=sx; }
+    if(e2< dx){ e+=dx; y0+=sy; }
+  }
+}
+/* 균열 경로 — 칸 크기에 대한 비율(0~1). 단계가 오르면 앞 단계 위에 **더한다**(금이 자란다). */
+const CRACKS = [
+  [[0.30,0.00, 0.42,0.38]],                                   // 1: 위 변에서 들어온 짧은 금
+  [[0.42,0.38, 0.28,0.62],[0.28,0.62, 0.56,1.00]],            // 2: 꺾여서 아래 변까지
+  [[0.42,0.38, 0.78,0.56],[0.78,0.56, 1.00,0.48],[0.28,0.62, 0.00,0.80]]   // 3: 양옆으로 가지
+];
+/* ⚠️ **낱점만** 찍는다. 첫 판은 2px 짜리 토막과 대각으로 늘어선 점을 썼는데, 확대해 보니
+ *   토막은 글자(「-.」)로, 대각은 **균열로** 읽혔다 — 결이 체력 신호를 흉내 내면 안 된다. */
+const ROCK_GRAIN = [                           // [x, y, 밝은가] — x·y 는 칸 안쪽에 대한 비율
+  [],
+  [[0.22,0.34,0],[0.74,0.66,1]],
+  [],
+  [[0.68,0.26,0],[0.30,0.72,0]]
+];
+function stampOne(g, t, b, tier, stage, v){
+  const p = palOf(t), base = 'rgb('+p.board+')';
+  const hi = tone(p.board, 0.30), lo = tone(p.board, -0.34);
+  g.fillStyle = base; g.fillRect(0,0,b,b);
+  if(tier===2){
+    /* 칸 안 형태 — 종류마다 실루엣이 다르다(단색으로 바꿔도 갈린다) */
+    const m = (b-1)/2;                          // 가운데 (b 가 짝수면 .5)
+    if(t===ARMOR){                              // 리벳 박은 판금: 밝은 테 + 살짝 가라앉은 속판 + 네 귀 리벳
+      g.fillStyle = tone(p.board, 0.20);  g.fillRect(0,0,b,b);
+      g.fillStyle = tone(p.board, -0.05); g.fillRect(1,1,b-2,b-2);
+      const rv = b>=13 ? 2 : 1;
+      g.fillStyle = tone(p.board, -0.48);
+      for(const [rx,ry] of [[2,2],[b-2-rv,2],[2,b-2-rv],[b-2-rv,b-2-rv]]) g.fillRect(rx,ry,rv,rv);
+    } else if(t===CORE){                        // 축 단면: 고리 + 허브
+      const s = b-4;
+      g.fillStyle = tone(p.board, -0.40);
+      g.fillRect(2,2,s,1); g.fillRect(2,b-3,s,1); g.fillRect(2,2,1,s); g.fillRect(b-3,2,1,s);
+      const h = b%2 ? (b>=11 ? 3 : 1) : 2;
+      g.fillStyle = hi;                         // 허브는 윗변과 같은 톤까지만 — 더 밝히면 코어가 금 본체(0.618)를 넘는다
+      g.fillRect(Math.floor(m - (h-1)/2), Math.floor(m - (h-1)/2), h, h);
+    } else if(t===BOOM){                        // 축전 셀: 방열 슬롯 두 줄. 변까지 안 닿는다 — 닿으면 칸이 셋으로 갈려 보인다
+      const y1 = Math.round(b*0.30), y2 = b-1-y1;
+      g.fillStyle = tone(p.board, -0.55);
+      g.fillRect(2,y1,b-4,1); g.fillRect(2,y2,b-4,1);
+      if(y2-y1 >= 4){ g.fillStyle = hi; g.fillRect(3,(y1+y2)>>1,b-6,1); }   // 슬롯 사이 달아오른 심선 — 슬롯이 깎은 밝기를 되돌린다
+    } else if(t===GOLD){                        // 너트: 축구멍. 모따기는 맨 끝에(셰이딩까지 같이 깎아야 한다)
+      const h = b%2 ? 3 : (b>=12 ? 4 : 2);
+      g.fillStyle = tone(p.board, -0.60);
+      g.fillRect(Math.floor(m - (h-1)/2), Math.floor(m - (h-1)/2), h, h);
+    } else {                                    // 일반: 민판 + **돌결**. 가공된 부품 넷과 달리 거칠다 = 「부품이 돌에 묻혀 있다」
+      /* 결은 밝은 점과 어두운 점을 같이 찍어 평균을 안 움직인다 — 칸 밝기는 체력 몫이라 결이 건드리면 안 된다.
+       * 절반은 비워 둔다. 전부 찍으면 무늬가 되고, 무늬는 격자와 경쟁한다. */
+      const dk = tone(p.board, -0.17), lt = tone(p.board, 0.12);
+      for(const s of ROCK_GRAIN[v]){ g.fillStyle = s[2] ? lt : dk;
+        g.fillRect(1+Math.round(s[0]*(b-3)), 1+Math.round(s[1]*(b-4)), 1, 1); }
+    }
+    g.fillStyle = hi; g.fillRect(0,0,b,1);      // 2변 셰이딩: 위 = 밝게
+    g.fillStyle = t===ARMOR ? tone(p.board, -0.12) : lo; g.fillRect(0,b-1,b,1);    //            아래 = 어둡게. 기체 「금속 3단」과 같은 처리다(0-b 같은 계보)
+  } else {
+    if(t===ARMOR || t===CORE){                  // 6~9px: 형태 대신 **테두리 유무**. 사다리에서 이웃한 종끼리 번갈아 갈린다
+      g.fillStyle = tone(p.board, 0.20);  g.fillRect(0,0,b,b);
+      g.fillStyle = tone(p.board, -0.16); g.fillRect(1,1,b-2,b-2);
+    }
+    g.fillStyle = hi; g.fillRect(0,0,b,1);      // 1변 셰이딩
+  }
+  /* 균열 — 어두운 톤으로 **긋는다**(뚫지 않는다: 뚫으면 칸 외곽이 깎여 경계가 흐려진다) */
+  if(stage>0){
+    g.save();
+    if(v&1){ g.translate(b,0); g.scale(-1,1); }
+    if(v&2){ g.translate(0,b); g.scale(1,-1); }
+    g.fillStyle = tone(p.board, -0.66);
+    const q = n => Math.round(n*(b-1));
+    if(tier===2){
+      for(let s=0; s<stage; s++) for(const c of CRACKS[s]) stairLine(g, q(c[0]),q(c[1]),q(c[2]),q(c[3]));
+    } else stairLine(g, q(0.2),q(0.1),q(0.8),q(0.9));
+    g.restore();
+  }
+  if(tier===2 && t===GOLD){                     // 너트 모따기 — 네 귀를 **비운다**. 금만 실루엣이 사각이 아니다
+    const k = b>=12 ? 2 : 1;
+    for(const [cx,cy,sx,sy] of [[0,0,1,1],[b,0,-1,1],[0,b,1,-1],[b,b,-1,-1]])
+      for(let j=0;j<k;j++) g.clearRect(sx>0?cx:cx-(k-j), sy>0?cy+j:cy-j-1, k-j, 1);
+  }
+}
+function buildStamps(){
+  stampTier = cell>=10 ? 2 : cell>=6 ? 1 : 0;
+  if(!stampTier){ stamp=null; return; }
+  stampStages = stampTier===2 ? CRACK_AT.length+1 : 2;
+  stampU = cell*DPR; stampT = Math.ceil(stampU)+1;      // +1: 이웃 도장이 샘플링에 묻어나지 않게
+  stamp = document.createElement('canvas');
+  stamp.width = stampT*stampStages*STAMP_VARS; stamp.height = stampT*5;
+  const g = stamp.getContext('2d');
+  g.imageSmoothingEnabled = false;
+  const b = cell-1;
+  for(let t=ROCK; t<=CORE; t++) for(let st=0; st<stampStages; st++) for(let v=0; v<STAMP_VARS; v++){
+    g.setTransform(DPR,0,0,DPR, (st*STAMP_VARS+v)*stampT, (t-1)*stampT);
+    stampOne(g, t, b, stampTier, st, v);
+  }
+}
+function crackStage(r){
+  if(stampTier===2) return r>CRACK_AT[0] ? 0 : r>CRACK_AT[1] ? 1 : r>CRACK_AT[2] ? 2 : 3;
+  return r>CRACK_AT[1] ? 0 : 1;
+}
 function paintCell(i){
-  const x=i%P.cols, y=(i-x)/P.cols;
+  const x=i%P.cols, y=(i-x)/P.cols, t=P.type[i];
   lctx.clearRect(x*cell, y*cell, cell, cell);
-  const c=blockPaint(i);
-  if(!c) return;
-  lctx.fillStyle=c;
-  lctx.fillRect(x*cell, y*cell, cell-(cell>4?1:0), cell-(cell>4?1:0));
+  if(t===EMPTY) return;
+  if(!stamp){                                   // cell ≤ 5: 단색 채움만(단계표 맨 아랫줄). 옛 경로 그대로다
+    lctx.fillStyle=blockPaint(i);
+    lctx.fillRect(x*cell, y*cell, cell-(cell>4?1:0), cell-(cell>4?1:0));
+    return;
+  }
+  const r = P.hp[i]/P.hp0[i];
+  let h = Math.imul(x, 374761393) + Math.imul(y, 668265263) | 0;   // 자리 해시 — 줄무늬·대각 무늬가 안 생기게
+  h = Math.imul(h ^ (h>>>13), 1274126177);
+  const col = crackStage(r)*STAMP_VARS + ((h>>>16) & 3);
+  lctx.globalAlpha = palOf(t).a(r<0.18 ? 0.18 : r);     // ← 체력. `blockPaint()` 와 같은 식이다
+  lctx.drawImage(stamp, col*stampT, (t-1)*stampT, stampU, stampU, x*cell, y*cell, cell, cell);
+  lctx.globalAlpha = 1;
+}
+/* 구운 도장의 휘도를 **직접 읽어** 낸다 — 사다리 검증용(도구·테스트가 부른다). 균열 없는 도장만 본다.
+ * mean = 칸 안(간격 제외) 평균 · peak = 제일 밝은 화소. 빈 화소(금 모따기)는 바탕 `--bg` 로 친다. */
+function stampStats(){
+  if(!stamp) return null;
+  const lin = c => { c/=255; return c<=0.04045 ? c/12.92 : Math.pow((c+0.055)/1.055, 2.4); };
+  const L = (r,g,b) => 0.2126*lin(r) + 0.7152*lin(g) + 0.0722*lin(b);
+  const n = Math.round((cell-1)*DPR), g = stamp.getContext('2d'), out = {};
+  for(const [k,t] of [['gold',GOLD],['core',CORE],['boom',BOOM],['armor',ARMOR],['rock',ROCK]]){
+    const d = g.getImageData(0, (t-1)*stampT, n, n).data;
+    let sum=0, peak=0;
+    for(let j=0;j<d.length;j+=4){
+      const a=d[j+3]/255, l = L(d[j]*a + 6*(1-a), d[j+1]*a + 7*(1-a), d[j+2]*a + 13*(1-a));
+      sum+=l; if(l>peak) peak=l;
+    }
+    out[k] = { mean: sum/(d.length/4), peak };
+  }
+  return out;
 }
 function repaintAll(){
   lctx.clearRect(0,0,P.cols*cell,P.rows*cell);
@@ -1292,14 +1504,23 @@ function draw(){
     const s = Math.max(5, cell*1.0), tier = cell>=10 ? 2 : cell>=6 ? 1 : 0, mat = frameMat();
     ctx.save(); ctx.translate(ship.x,ship.y); ctx.rotate(ship.a);
     shipPoly(ctx, s, BOARD_TAIL, tier===0 ? SHIP_PAL.f : SHIP_PAL.t);
+    shipPoly(ctx, s, BOARD_BELL, tier===0 ? SHIP_PAL.f : SHIP_PAL.fl);
     shipPoly(ctx, s, BOARD_BODY, SHIP_PAL.f);
     if(tier===2){
-      if(mat.hi){ const k = Math.max(0.16, 2/s);
-        for(const m of [1,-1]) shipPoly(ctx, s, [[0.08,0.55*m],[0.53,0.29*m],[0.53-k,0.29*m],[0.08-k,0.55*m]], SHIP_PAL.fh); }
+      /* 재질 — 평면은 앞 어깨 하이라이트만, 금속은 뒤쪽 어두운 띠가 더 붙는다(`FRAME_MAT`). 두께는 `s` 비율 + 1px 바닥 */
+      if(mat.hi){ const k = Math.max(0.12, 1.5/s);
+        for(const m of [1,-1]) shipPoly(ctx, s, [[-0.53,0.55*m],[-0.16,0.55*m],[0.12,0.40*m],[0.30,0.40*m],[0.30,(0.40-k)*m],[0.12,(0.40-k)*m],[-0.16,(0.55-k)*m],[-0.53,(0.55-k)*m]], SHIP_PAL.fh); }
       if(mat.lo){ const w = Math.max(0.10, 1/s);
-        shipPoly(ctx, s, [[-0.55,-0.49],[-0.55+w,-0.49],[-0.55+w,0.49],[-0.55,0.49]], SHIP_PAL.fl); }
+        shipPoly(ctx, s, [[-0.58,-0.50],[-0.58+w,-0.50],[-0.58+w,0.50],[-0.58,0.50]], SHIP_PAL.fl); }
     }
     shipPoly(ctx, s, BOARD_NOSE, SHIP_PAL.d);
+    if(tier>0){
+      /* 목 띠와 홈 — 드릴을 선체에서 떼어내는 건 색이 아니라 이 어두운 줄이다(`d` 와 `f` 는 휘도가 붙어 있다) */
+      const w = Math.max(0.07, 1/s);
+      shipPoly(ctx, s, BOARD_NECK, SHIP_PAL.fl);
+      shipPoly(ctx, s, noseBand(0.47, w), SHIP_PAL.fl);
+      if(tier===2) shipPoly(ctx, s, noseBand(0.64, w), SHIP_PAL.fl);
+    }
     shipPoly(ctx, s, BOARD_CAN,  canopyColor());   // 도색은 보드 위에서도 같은 색이다 — 두 자리가 다른 배로 보이면 실패다
     if(tier===2) shipPoly(ctx, s, BOARD_CORE, coreGlow());
     ctx.restore();
@@ -1915,7 +2136,8 @@ window.CB={ get P(){return P}, get S(){return S}, get ship(){return ship}, BAL, 
             shopHtml, shopOpen, buyPart, buyGrade,
             SHIP_MAP, SHIP_PAL, CORE_COLOR, coreGlow, CORE_GROW, coreGrow, coreCells,
             drawShipSprite, NOSE_MAP, noseOf,
-            BOARD_TAIL, BOARD_BODY, BOARD_NOSE, BOARD_CAN, BOARD_CORE, shipPoly,
+            BOARD_TAIL, BOARD_BELL, BOARD_BODY, BOARD_NOSE, BOARD_NECK, BOARD_CAN, BOARD_CORE, shipPoly,
+            stampStats, crackStage, paintCell, repaintAll, get stampTier(){return stampTier},
             FRAME_MAT, FRAME_FALLBACK, frameMat,
             get cardT(){return cardT} };
 </script>
