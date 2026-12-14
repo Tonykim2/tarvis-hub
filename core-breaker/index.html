@@ -84,6 +84,8 @@ body{display:flex;flex-direction:column;overflow:hidden}
   touch-action:manipulation;text-align:center}
 .wb:active{background:#1a2440}
 .wb.no{color:var(--warn);border-color:#43283a}
+/* 적용 중인 도색 — 금색 테두리. 「고른 것」은 「살 수 있는 것」과 다르게 보여야 한다 */
+.wb.eqp{color:var(--gold);border-color:var(--gold)}
 .wb.lk{color:var(--gold);border-color:#4a3a1c}
 #act{display:flex;gap:5px;margin-top:6px}
 .ab{flex:1 1 0;border:1px solid var(--line);border-radius:8px;background:#101726;color:var(--ink);
@@ -412,6 +414,24 @@ const SHIP_MAP = [
   '....................'
 ];
 const SHIP_PAL = { f:'#c94bbd', fh:'#ef7ae0', c:'#0bcaaa', d:'#e05ccd', t:'#ff8ad6', fl:'#94388b' };
+/* 캐노피 도색 — **선택 품목**이다. 단계가 아니라 **보유/적용**이라 상점 UI가 따로 있다.
+ * 색표 출처: `art/drafts/canopy-paints.md` (TG-08 `ws:0a811e6`) — **3색 채택, 박하 `#0dd173` 탈락**
+ * (선체 위에서 야광과 「초록」과 「초록」이라 뭐를 사든 보는 쪽엔 같은 배다). **후보 목록이 아니라 파는 목록이다.**
+ * 🔑 기본색은 **상품이 아니다** — 항상 가지고 있고 언제든 되돌릴 수 있다. 돈 낸 걸 못 되돌리면 구매가 부담이 된다.
+ * ⚠️ 색상대는 **70°~187° 한 토막뿐**이다(블록 다섯과 선체 마젠타에서 각각 30° 제외).
+ *   ⇒ 빨강·파랑·보라 캐노피는 **색이 모자라서가 아니라 블록과 부딪쳐서** 못 한다. 다음에 묻거든 이 줄을 보여준다. */
+const PAINT_DEF  = '#0bcaaa';            // 기본 청록. `SHIP_PAL.c` 와 같은 값이다
+const PAINT_COST = 20;                   // 하나당 정가 — 프레임 20과 같아서 「무엇을 살까」만 고민한다
+const PAINTS = [
+  { k:'lime',  n:'라임', hex:'#95c60d', d:'띄의 노란 끝. 금 블록과 36° 떨어져 있다.' },
+  { k:'glow',  n:'야광', hex:'#1dd117', d:'띄의 한가운데. 선체 마젠타의 정반대다.' },
+  { k:'frost', n:'서리', hex:'#b6c2bc', d:'채도를 거의 뻐 흐린 색. 유채색들과 「색이 있나 없나」로 갈린다.' }
+];
+function paintDef(k){ return PAINTS.find(p => p.k === k) || null; }
+function paintOwned(k){ return !!(S.paints && S.paints[k]); }
+/* 칠할 색 — 보유한 걸 적용했을 때만 바뀜다. 보유를 잃는 경로는 없지만
+ * **저장본이 손상돼도 기본색으로 떨어지게** 두 번 묻는다 — 흰 화면보다 청록 캐노피가 나으다. */
+function canopyColor(){ const p = paintDef(S.paint); return (p && paintOwned(p.k)) ? p.hex : PAINT_DEF; }
 
 /* `frame` 재질 **2종** — 「평면 / 금속」 (TG-08 `ws:b6a1519`로 3종 → 2종 확정).
  * 🔑 **3종이 2종이 된 이유는 세기가 아니라 축이다.** 무광↔유광은 **하이라이트 유무** 하나로 갈리는데
@@ -620,6 +640,7 @@ function drawShipSprite(g, box){
     g.fillStyle = ch==='o' ? coreGlow()
                 : (ch==='f' && mat.hi && y===topF[x]) ? SHIP_PAL.fh
                 : (ch==='f' && mat.lo && y===botF[x]) ? SHIP_PAL.fl
+                : ch==='c' ? canopyColor()
                 : SHIP_PAL[ch];
     g.fillRect(Math.round(x*px), Math.round(y*px), Math.ceil(px), Math.ceil(px));
   }
@@ -772,6 +793,10 @@ const DEF = {
    * 부위 키 9개(등급과 무관하게 전부 존재, 등급은 「어느 키를 그리나」만 제한):
    *   drill canopy core frame thruster (MK-I) · wing trim (MK-II) · claw ring (MK-III) */
   grade:1, parts:{},
+  /* 도색 — `paints` 는 **보유**(키마다 1), `paint` 는 **적용 중인 하나**(null 이면 기본색).
+   * 둘을 가른 이유: 선택 품목은 **산 걸 잃지 않고 바꿔 끼운다.** 한 칸에 합치면 바꾸는 순간 앞걸 버리게 된다.
+   * 등급·파츠와 같이 **환생에서 살아남는다**(`doPrestige()` 리셋 목록에 안 넣었다). */
+  paints:{}, paint:null,
   /* 등급이 올라 새로 열린 부위를 「새로 열림」으로 **한 번** 보여주고 끔는다. 토스트가 아니라
    * **정비 화면을 열었을 때** 보이면 된다(TG-08 ④) — 획득은 누적, 개방은 상태다. */
   seen:{},
@@ -1254,7 +1279,7 @@ function draw(){
         shipPoly(ctx, s, [[-0.55,-0.49],[-0.55+w,-0.49],[-0.55+w,0.49],[-0.55,0.49]], SHIP_PAL.fl); }
     }
     shipPoly(ctx, s, BOARD_NOSE, SHIP_PAL.d);
-    shipPoly(ctx, s, BOARD_CAN,  SHIP_PAL.c);
+    shipPoly(ctx, s, BOARD_CAN,  canopyColor());   // 도색은 보드 위에서도 같은 색이다 — 두 자리가 다른 배로 보이면 실패다
     if(tier===2) shipPoly(ctx, s, BOARD_CORE, coreGlow());
     ctx.restore();
   }
@@ -1439,6 +1464,8 @@ $('ovb').addEventListener('click', e=>{
   if(e.target.closest('#buyGrade')){ buyGrade(); return; }
   const pp=e.target.closest('[data-part]');
   if(pp){ buyPart(pp.getAttribute('data-part')); return; }
+  const pt=e.target.closest('[data-paint]');
+  if(pt){ pickPaint(pt.getAttribute('data-paint')); return; }
 });
 $('aShop').onclick = shopOpen;
 
@@ -1769,11 +1796,43 @@ function shopHtml(){
        + '<button class="wb '+(full?'no':(can?'':'no'))+'" data-part="'+p.k+'">'
        + (full?'최대':'올리기<br>'+c+' 조각')+'</button></div></div>';
   }
+  // ③ 도색 — 사다리가 아닌 선택 축(`axis:'color'`). 단계 카드 아래에 붙인다
+  h += paintHtml();
   return h;
 }
 /* 한 자리에서 다시 그린다 — `innerHTML` 을 갈아끼우면 캔버스가 새 것으로 바뀜어 **빈 화면으로 남는다.**
  * 그래서 상점을 다시 그리는 곳은 전부 이 함수를 부른다. */
 function shopRender(){ $('ovb').innerHTML = shopHtml(); drawShopShip(); }
+/* 도색 칸 — 단계 카드와 **모양이 다르다.** 사다리가 아니라 고르는 거라 한 카드 안에 줄로 놓인다.
+ * 기본색이 맨 앞에 있고 **항상 되돌릴 수 있다** — 되돌리기가 안 되면 사는 게 부담이 된다. */
+function paintRow(k, n, hex, owned, on){
+  const cls = 'wb' + (on ? ' eqp' : (owned ? '' : ' no'));
+  return '<button class="'+cls+'" data-paint="'+(k||'')+'" style="min-width:0;flex:1;padding:6px 4px">'
+       + '<span style="display:block;height:10px;border-radius:2px;background:'+hex+';margin-bottom:4px"></span>'
+       + n + '<br><span style="font-size:9.5px">' + (on ? '적용 중' : owned ? '적용' : PAINT_COST+' 조각') + '</span></button>';
+}
+function paintHtml(){
+  const cur = S.paint || '';
+  let h = '<div class="card"><h4>캐노피 도색 <span style="color:var(--dim)">고르기</span></h4>'
+        + '<p>단계가 아니다 — 사 두면 언제든 바꿔 끼운다. 하나당 '+PAINT_COST+' 조각.</p>'
+        + '<div class="row" style="gap:6px">'
+        + paintRow('', '기본', PAINT_DEF, true, !cur);
+  for(const p of PAINTS) h += paintRow(p.k, p.n, p.hex, paintOwned(p.k), cur === p.k);
+  h += '</div></div>';
+  return h;
+}
+/* 한 버튼이 두 일을 한다: 안 가졌으면 사고, 가졌으면 적용한다.
+ * 버튼을 둘로 나누면 320폭에 넷 칸이 안 들어가고, 사자마자 적용하는 게 **그 자리에서 보여주는** 행동이다. */
+function pickPaint(k){
+  if(!k){ S.paint = null; save(); drawUI(); shopRender(); return; }      // 기본으로 되돌리기
+  const p = paintDef(k); if(!p) return;
+  if(!paintOwned(k)){
+    if(S.frag < PAINT_COST){ toast('조각이 '+(PAINT_COST-S.frag)+' 모자란다'); return; }
+    S.frag -= PAINT_COST; S.paints[k] = 1;
+  }
+  S.paint = k;                                                          // 사면 바로 칠한다
+  save(); drawUI(); shopRender();
+}
 function shopOpen(){
   const g = S.grade||1; let fresh = false;
   /* 「새로 열림」은 **상점에 실제로 올라간 부위에만** 붙인다. `PARTS` 전체를 돌면 그림 없는 부위가
@@ -1831,6 +1890,7 @@ window.CB={ get P(){return P}, get S(){return S}, get ship(){return ship}, BAL, 
             sheetOpen, sheetEquip, sheetHtml, toast,
             PARTS, GRADES, PART_MAX, partTier, partCost, partsOpen, gradeDef,
             partDef, partMax, partSellable, shopRender, drawShopShip,
+            PAINTS, PAINT_DEF, PAINT_COST, paintDef, paintOwned, canopyColor, pickPaint, paintHtml,
             shopHtml, shopOpen, buyPart, buyGrade,
             SHIP_MAP, SHIP_PAL, CORE_GLOW, CORE_COLOR, coreGlow, CORE_GROW, coreGrow, coreCells,
             drawShipSprite, NOSE_MAP, noseOf,
