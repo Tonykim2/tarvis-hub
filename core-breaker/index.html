@@ -110,6 +110,11 @@ body{display:flex;flex-direction:column;overflow:hidden}
 /* 호출 시트 타일 — 2열 고정. 상성 줄은 이름 없이(이름은 윗줄) 129px 면 된다. */
 .sheet{display:grid;grid-template-columns:repeat(2,1fr);gap:5px;margin-bottom:8px}
 .tile{border:1px solid var(--line);border-radius:9px;padding:6px 7px;background:#0a0d16}
+/* 기체 진열 한 줄. 타는 것만 테두리로 표시한다 — 구매 가능은 가격표가 말하고,
+   둘을 다 테두리로 말하면 한 신호가 두 뜻을 지게 된다(규칙집 2.5). */
+.gl{border:1px solid transparent;border-radius:9px;padding:4px 5px}
+.gl.cur{border-color:#2d5e52;background:#0a1016}
+.gship{image-rendering:pixelated}
 .tile.eq{border-color:#4a3a1c}
 .tile.bench{opacity:.7;background:#070910}
 .th{display:flex;gap:6px;align-items:center;min-width:0}
@@ -2267,6 +2272,27 @@ function drawShopShip(){
   const g = c.getContext('2d');
   g.clearRect(0, 0, c.width, c.height);
   drawShipSprite(g, c.width);
+  drawLineup();
+}
+/* 기체 진열 — 세 등급을 **전부 그려서 둘러보게** 한다 (토니 `3872`: 「여기서 어떤 기체들을 살 수 있는지 둘러볼 수 있음 좋겠어」).
+ * 전엔 **지금 것과 다음 것 두 줄뿐**이라 세 번째가 존재하는지도 화면에 없었고,
+ * 사는 쪽은 **글로 적힌 부위 이름**만 보고 ⊕150을 써야 했다 — 그건 보고 사는 게 아니다.
+ * 🔑 같은 `drawShipSprite` 를 쓴다. 따로 그리면 진열의 그림과 산 뒤의 그림이 조용히 갈라진다.
+ *   등급만 잠시 바꿔 그리고 되돌린다 — `coreGrow()` 가 `S.grade` 를 전역으로 읽기 때문이고,
+ *   그리는 건 동기라 중간에 다른 읽기가 끼어들지 않는다. 도색·프레임은 **안 바꾼다** — 등급만의 차이를 보여주려는 것이라. */
+function drawLineup(){
+  const keep = S.grade;
+  try {
+    for(const el of document.querySelectorAll('canvas.gship')){
+      if(!el.getContext) continue;
+      const gg = +el.getAttribute('data-g');
+      if(!(gg >= 1)) continue;
+      const cx = el.getContext('2d');
+      cx.clearRect(0, 0, el.width, el.height);
+      S.grade = gg;
+      drawShipSprite(cx, el.width);
+    }
+  } finally { S.grade = keep; }   // 예외가 나도 등급은 반드시 되돌린다
 }
 function shopHtml(){
   const g = S.grade||1, cur = gradeDef(g), nx = GRADES[g] || null;
@@ -2277,16 +2303,28 @@ function shopHtml(){
   h += '<div class="card"><p>보유 <b style="color:var(--gold)">'+fmt(S.frag)+' 조각</b> · <b>⊕'+S.pp+'</b>'
         + ' <span style="color:var(--dim)">— 조각은 금·코어에서 떨어지고, ⊕는 환생에서 나온다</span></p></div>';
 
-  // ① 기체 등급
-  h += '<div class="card"><h4>기체 · '+cur.n+'</h4><p>'+cur.d+'</p>';
-  if(nx){
-    const can = S.pp >= nx.cost;
-    h += '<div class="row"><div style="flex:1;font-size:10.5px;color:var(--dim)">다음 · '+nx.n+'<br>'+nx.d+'</div>'
-       + '<button class="wb '+(can?'':'no')+'" id="buyGrade">교체<br>⊕'+nx.cost+'</button></div>'
-       + '<p style="color:var(--dim)">같은 ⊕로 — '+(ppAlt()||'퍼는 전부 최대다')+'</p>';
-  } else {
-    h += '<p style="color:var(--ok)">최고 등급이다. 더 올릴 등급이 없다.</p>';
+  // ① 기체 진열 — 세 등급을 전부 보여준다(둘러보기). 살 수 있는 건 바로 다음 하나뿐이고 그건 가격표가 말한다.
+  h += '<div class="card"><h4>기체</h4>'
+     + '<p style="color:var(--dim)"><b style="color:var(--ink)">등급은 성능을 안 바꿔다</b> — 꾸미는 자리가 늘고 코어가 커진다. '
+     + '피해·속도는 같은 ⊕로 사는 퍼크가 올린다.</p>';
+  for(let i = 0; i < GRADES.length; i++){
+    const gd = GRADES[i], gn = i+1;
+    const owned = gn <= g, isCur = gn === g, isNext = gn === g+1;
+    const can = isNext && S.pp >= gd.cost;
+    const state = isCur  ? '<b style="color:var(--ok)">타는 중</b>'
+                : owned  ? '<span style="color:var(--dim)">지나왔다</span>'
+                : isNext ? '<b style="color:'+(can?'var(--gold)':'var(--dim)')+'">⊕'+gd.cost+'</b>'
+                         : '<span style="color:var(--dim)">'+gradeDef(gn-1).n+' 다음</span>';
+    h += '<div class="row gl'+(isCur?' cur':'')+'" style="align-items:center;gap:8px;margin-top:6px">'
+       + '<canvas class="gship" data-g="'+gn+'" width="56" height="56" style="flex:0 0 auto"></canvas>'
+       + '<div style="flex:1;min-width:0"><div style="font-weight:700">'+gd.n+'</div>'
+       + '<div style="font-size:10.5px;color:var(--dim)">'+gd.d+'</div>'
+       + '<div style="font-size:10.5px">'+state+'</div></div>'
+       + (isNext ? '<button class="wb '+(can?'':'no')+'" id="buyGrade">교체</button>' : '')
+       + '</div>';
   }
+  if(GRADES[g]) h += '<p style="color:var(--dim)">같은 ⊕로 — '+(ppAlt()||'퍼는 전부 최대다')+'</p>';
+  else h += '<p style="color:var(--ok)">최고 등급이다. 더 올릴 등급이 없다.</p>';
   h += '</div>';
 
   // ② 파츠 — **지금 등급이 그리는 부위만** 올린다. 안 그려지는 부위를 파는 건 안 보이는 물건을 파는 것이다(TG-08 기각 ②).
