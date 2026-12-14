@@ -457,6 +457,29 @@ const NOSE_MAP = {
 const CORE_GLOW = ['#ff5df0', '#ff86f4', '#ff9cf5'];
 function coreGlow(){ return CORE_GLOW[Math.max(0, Math.min(2, (S.grade||1)-1))]; }
 
+/* ─── 보드 위 MK-I 드릴러 (TG-08 경유 Fable 사양, 2026-12-14) ──────────────────────
+ * 전에는 마젠타 삼각 와이어프레임이었고 **커서로 읽혔다.** 토니 지시로 교체.
+ * ⚠️ **픽셀 지도가 아니라 벡터다.** 20×20 `SHIP_MAP`을 줄이면 s=5에서 지도 1px이
+ *   화면 1px 밑으로 떨어져 뭉개진다 — 배는 임의 각도로 계속 돌고 길이가 8.5~27px로 3배 변한다.
+ * ⚠️ 좌표는 **`s` 배수**다. 고정 px를 박지 않는다 — 2px는 cell 14에서 8%, cell 3에서 40%다.
+ * **+X가 앞**이다(기존 `ctx.rotate(ship.a)` 그대로). 원점은 **길이 중앙**(−0.85~+0.85) —
+ *   사격선과 톱날 고리가 원점 기준이라 거기 맞춘다. 앞끝이 예전보다 0.15s 덜 나간다.
+ * 단계는 규칙집 2.1-b 칸 단계표와 **같은 경계**다: cell≥10 전부 / 6~9 꼬리만 화염색 / ≤5 외곤만.
+ * 팔레트는 진입 카드 20×20과 **같은 값**이다 — 두 자리가 다른 기체로 보이면 실패다.
+ * 📌 사양은 `CORE_GLOW[0]` 고정이었으나 **`coreGlow()`로 바꿨다**(검수 판정, TG-08에 보고).
+ *   지금은 등급 1이라 값이 같고, 「코어만 등급을 말한다」가 카드와 보드에서 갈라지지 않는다. */
+const symY = up => up.concat(up.slice().reverse().map(q => [q[0], -q[1]]));
+const BOARD_TAIL = symY([[-0.85,0.18],[-0.50,0.18]]);
+const BOARD_BODY = symY([[-0.55,0.49],[-0.48,0.55],[0.08,0.55],[0.53,0.29],[0.85,0.10]]);
+const BOARD_NOSE = symY([[0.53,0.29],[0.85,0.10]]);
+const BOARD_CAN  = symY([[0.18,0.27],[0.50,0.15]]);
+const BOARD_CORE = symY([[-0.06,0.11],[0.16,0.11]]);
+function shipPoly(g, s, p, col){
+  g.fillStyle = col; g.beginPath();
+  p.forEach((q,i) => i ? g.lineTo(q[0]*s, q[1]*s) : g.moveTo(q[0]*s, q[1]*s));
+  g.closePath(); g.fill();
+}
+
 /* 지도를 상자 크기에 맞춰 찍는다. 프레임 위쪽 모서리 한 줄만 하이라이트 — 빛은 위에서 온다. */
 /* 장착 중 티어가 가장 높은 무기. 아무것도 없으면 드릴. */
 function noseOf(){
@@ -1103,12 +1126,23 @@ function draw(){
     ctx.beginPath(); ctx.arc(ship.x+Math.cos(sawA)*r, ship.y+Math.sin(sawA)*r, cell*1.3, 0, 6.3); ctx.stroke();
   }
 
-  // 배
-  ctx.save(); ctx.translate(ship.x,ship.y); ctx.rotate(ship.a);
-  ctx.strokeStyle='#ff5df0'; ctx.lineWidth=1.6; ctx.beginPath();
-  const s=Math.max(5,cell*1.0);
-  ctx.moveTo(s,0); ctx.lineTo(-s*0.7,s*0.65); ctx.lineTo(-s*0.3,0); ctx.lineTo(-s*0.7,-s*0.65);
-  ctx.closePath(); ctx.stroke(); ctx.restore();
+  // 배 — MK-I 드릴러. 와이어프레임 삼각형(커서 모양)을 2026-12-14 토니 지시로 교체했다.
+  {
+    const s = Math.max(5, cell*1.0), tier = cell>=10 ? 2 : cell>=6 ? 1 : 0, mat = frameMat();
+    ctx.save(); ctx.translate(ship.x,ship.y); ctx.rotate(ship.a);
+    shipPoly(ctx, s, BOARD_TAIL, tier===0 ? SHIP_PAL.f : SHIP_PAL.t);
+    shipPoly(ctx, s, BOARD_BODY, SHIP_PAL.f);
+    if(tier===2){
+      if(mat.hi){ const k = Math.max(0.16, 2/s);
+        for(const m of [1,-1]) shipPoly(ctx, s, [[0.08,0.55*m],[0.53,0.29*m],[0.53-k,0.29*m],[0.08-k,0.55*m]], SHIP_PAL.fh); }
+      if(mat.lo){ const w = Math.max(0.10, 1/s);
+        shipPoly(ctx, s, [[-0.55,-0.49],[-0.55+w,-0.49],[-0.55+w,0.49],[-0.55,0.49]], SHIP_PAL.fl); }
+    }
+    shipPoly(ctx, s, BOARD_NOSE, SHIP_PAL.d);
+    shipPoly(ctx, s, BOARD_CAN,  SHIP_PAL.c);
+    if(tier===2) shipPoly(ctx, s, BOARD_CORE, coreGlow());
+    ctx.restore();
+  }
 
   // 파편
   for(const p of parts){
@@ -1579,6 +1613,7 @@ window.CB={ get P(){return P}, get S(){return S}, get ship(){return ship}, BAL, 
             cardAffLine, affLineFor, cardNeedsSwap, cardNewBench, cardShow, cardHide, cardMaybe,
             sheetOpen, sheetEquip, sheetHtml, toast,
             SHIP_MAP, SHIP_PAL, CORE_GLOW, coreGlow, drawShipSprite, NOSE_MAP, noseOf,
+            BOARD_TAIL, BOARD_BODY, BOARD_NOSE, BOARD_CAN, BOARD_CORE, shipPoly,
             FRAME_MAT, FRAME_FALLBACK, frameMat,
             get cardT(){return cardT} };
 </script>
