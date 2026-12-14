@@ -573,7 +573,9 @@ function coreGlow(){ return CORE_COLOR; }
  *   ⇒ 링으로 가려면 **둘레용 톤 하나**가 필요하다(코어는 `#ff5df0` 그대로 두고 둘레만 다른 톤이면
  *     「등급이 오를수록 흐려진다」는 원래 문제는 안 생긴다 — 바래는 건 코어가 아니라 후광이다).
  *     색을 새로 내는 건 TG-08 몫이라 **판정 대기**로 두고, 그때까지 아래 꼬리 쪽 성장으로 간다.
- * 📌 지금 모양: 꼬리 쪽으로 자란다(4/6/8). 등급3에서 **캐노피 아래로 뻗은 발광 기둥**으로 읽혔다.
+ * 📌 지금 모양: 꼬리 쪽으로만 자란다 — 폭 38px 고정, 높이 39→58→78px (TG-08 재측정 @390×2x).
+ *   ⚠️ 내가 「발광 기둥으로 읽힌다」고 쓴 건 **과장이었다**(TG-08 지적) — 실제는 2×4칸 사각형이고,
+ *   코어와 동체가 **같은 색상에 대비 1.55:1**이라 「조금 길어진 밝은 얼룩」에 가깝다. 그래서 아래 윤곽을 넣었다.
  */
 const CORE_GROW = [
   [],                                      // MK-I  : 지도의 2×2 그대로 — 4칸
@@ -581,7 +583,7 @@ const CORE_GROW = [
   [[9,10],[10,10],[9,11],[10,11]]          // MK-III: 한 줄 더 — 8칸
 ];
 function coreGrow(){ return CORE_GROW[Math.max(0, Math.min(2, (S.grade||1)-1))]; }
-function coreCells(){ return 4 + coreGrow().length; }   // 등급 1/2/3 = 4/8/12칸. 지도의 2×2 가 바닥이다
+function coreCells(){ return 4 + coreGrow().length; }   // 칸 수는 위 표가 정한다 — 여기 숫자를 다시 적지 않는다(한 번 어긋났다). 지도의 2×2 가 바닥
 
 /* ─── 보드 위 MK-I 드릴러 (TG-08 경유 Fable 사양, 2026-12-14) ──────────────────────
  * 전에는 마젠타 삼각 와이어프레임이었고 **커서로 읽혔다.** 토니 지시로 교체.
@@ -628,6 +630,22 @@ function drawShipSprite(g, box){
     for(let y=n-1;y>=0;y--) if(SHIP_MAP[y][x]==='f'){ botF[x]=y; break; } }
   const grow = coreGrow();
   const grown = (x,y) => { for(const q of grow) if(q[0]===x && q[1]===y) return true; return false; };
+  const isCore = (x,y) => (y>=0 && y<n && x>=0 && x<n) && (SHIP_MAP[y][x]==='o' || grown(x,y));
+  /* 코어 바깥선 한 칸을 **프레임 어두운 톤**으로 두른다 (TG-08 판정 `ws:28b132f` 후속, 2026-12-14 밤).
+   * 🔑 **필요했던 건 새 색이 아니라 경계다.** 내가 「둘레용 톤 하나를 달라」고 넘겼는데 그쪽 실측이 더 정확했다:
+   *   코어 `#ff5df0`(L=0.354) ↔ 바로 옆 동체 `#c94bbd`(L=0.211) ⇒ **대비 1.55:1**, 게다가 **같은 색상**이라
+   *   명도 차만 남고 그 차가 작으면 **면적을 키워도 키운 만큼 안 보인다.** 캐노피는 1.9:1인데도 읽히는데 **색상이 달라서**다.
+   * ⇒ 규칙집 6색을 **안 늘리고** 대비만 올린다 — `SHIP_PAL.fl` 은 재질 어두운 띄가 이미 쓰는 색이다.
+   * ⚠️ **프레임 칸에만 그린다.** 캐노피 쪽(위)은 이미 색상으로 갈려서 경계가 필요 없고,
+   *   거기에 그리면 **등급 신호가 도색 자리를 깎는다** — 면적 사다리를 아래로만 키운 것과 같은 이유다. */
+  const isEdge = (x,y) => {
+    if(SHIP_MAP[y][x] !== 'f' || isCore(x,y)) return false;
+    for(let dy=-1; dy<=1; dy++) for(let dx=-1; dx<=1; dx++){
+      if(!dx && !dy) continue;
+      if(isCore(x+dx, y+dy)) return true;
+    }
+    return false;
+  };
   for(let y=0;y<n;y++) for(let x=0;x<n;x++){
     /* 앞 5행은 노즈가 선체를 덮는다 — 무기마다 그림이 달라지는 자리다.
      * ⚠️ 7행 판은 박격포·레이저가 **캐노피 10칸 중 6칸**을 먹었다. 5행으로 다시 찍어 겹침 0이 됐다
@@ -638,6 +656,7 @@ function drawShipSprite(g, box){
              : SHIP_MAP[y][x];
     if(ch==='.') continue;
     g.fillStyle = ch==='o' ? coreGlow()
+                : isEdge(x,y) ? SHIP_PAL.fl
                 : (ch==='f' && mat.hi && y===topF[x]) ? SHIP_PAL.fh
                 : (ch==='f' && mat.lo && y===botF[x]) ? SHIP_PAL.fl
                 : ch==='c' ? canopyColor()
