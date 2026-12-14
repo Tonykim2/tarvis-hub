@@ -176,6 +176,7 @@ kbd{background:#141c30;border:1px solid var(--line);border-radius:4px;padding:1p
   <div id="act">
     <button class="ab" id="aRetry">다시</button>
     <button class="ab" id="aNext">다음 행성</button>
+    <button class="ab" id="aShop">🔧 정비</button>
     <button class="ab hot" id="aPrs">⊕ 환생</button>
   </div>
 </div>
@@ -434,7 +435,36 @@ const FRAME_MAT = { flat:{hi:true,lo:false}, metal:{hi:true,lo:true} };
  * **저장본이 있으면 흰 화면**이 된다(앞서 `SHIP_MAP` TDZ 때 겪은 그 자리).
  * ⇒ **키 집합이 바뀌어도 안 터지게** 리터럴로 둔다. 종류를 줄일 땐 이 줄을 안 건드려도 된다. */
 const FRAME_FALLBACK = { hi:true, lo:false };   // = 평면. 공개본이 지금 그리고 있는 모습
-function frameMat(){ return FRAME_MAT[S.parts && S.parts.frame] || FRAME_FALLBACK; }
+/* 파츠는 **단계(0~3)**를 들고, 재질은 그 단계에서 **파생된다** (2026-12-14, 상점 구현).
+ * 전엔 `S.parts.frame` 에 재질 키(`'flat'`)를 직접 넣을 작정이었는데, TG-08이 가격을 **부위마다 20/40/80**으로
+ * 정하면서 부위 하나가 **3단**을 가지게 됐다 ⇒ 한 칸에 재질 이름과 단계를 둘 다 담을 수 없다.
+ * ⚠️ **숫자가 들어오면 `FRAME_MAT[1]` 은 `undefined`** — 리터럴 폴백이 그걸 막아서 터지는 않았고
+ *   대신 **무엇을 사든 평면**으로 읽혔다. 그래서 읽는 쪽을 단계로 바꾼다.
+ * 🔸 **되돌리기 쉬운 표시 판정이라 추천안으로 갔다**: 1단 = 평면 / 2~3단 = 금속. TG-08이 뒤집으면 아래 한 줄이다. */
+const PART_MAX = 3;
+function partTier(k){ const v = S.parts && S.parts[k]; return (typeof v === 'number' && v > 0) ? Math.min(PART_MAX, v) : 0; }
+function partCost(k){ return 20 * Math.pow(2, partTier(k)); }   // 20 / 40 / 80 — 같은 부위 다음 단계는 ×2 (TG-08 `ws:4011e5c`)
+function frameMat(){ return partTier('frame') >= 2 ? FRAME_MAT.metal : FRAME_FALLBACK; }
+/* 부위 9개와 **어느 등급이 그리는가**. 상점은 이 구분을 그대로 쓴다 — 새 게이트를 만들지 않는다(TG-08). */
+const PARTS = [
+  { k:'drill',    n:'드릴',   g:1, d:'끝단의 착암 날. 작아도 늘 보인다.' },
+  { k:'canopy',   n:'캐노피', g:1, d:'조종석 덮개.' },
+  { k:'core',     n:'코어',   g:1, d:'등급을 말하는 발광체.' },
+  { k:'frame',    n:'프레임', g:1, d:'본체 재질. 2단부터 금속으로 읽힌다.' },
+  { k:'thruster', n:'추진기', g:1, d:'뒤쪽 분사구.' },
+  { k:'wing',     n:'날개',   g:2, d:'양옥 지지면.' },
+  { k:'trim',     n:'트림',   g:2, d:'외장 띄.' },
+  { k:'claw',     n:'집게',   g:3, d:'전방 집게팔.' },
+  { k:'ring',     n:'고리',   g:3, d:'코어 둘레 고리.' }
+];
+/* 기체 등급 3단 — ⊕ 가격은 내가 정했다(`memory/tasks/게임제작.md` 「⊕ 가격」 절).
+ * MK-III ⊕600은 슬롯 전체(549) **바로 위** — 가격으로 순서를 만든다. */
+const GRADES = [
+  { g:1, n:'MK-I 드릴러',   cost:0,   d:'드릴 · 캐노피 · 코어 · 프레임 · 추진기' },
+  { g:2, n:'MK-II 인터셉터', cost:150, d:'날개와 트림이 붙는다' },
+  { g:3, n:'MK-III 크랩',    cost:600, d:'집게와 고리가 붙는다' }
+];
+function gradeDef(g){ return GRADES[Math.max(0, Math.min(GRADES.length-1, (g||1)-1))]; }
 
 /* 노즈 6종 — `art/drafts/drill-noses.txt` (**앞 5행**, `ws:c96d574`). **장착 중 가장 높은 티어 하나**만 그린다.
  * 🔑 **티어로 고르는 이유는 「노즈가 무엇을 말하나」다** (TG-08 판정, 2026-12-14):
@@ -656,10 +686,14 @@ const DEF = {
   /* 기체 등급과 꾸미기 파츠 — 환생해도 안 날아간다.
    * `doPrestige()` 의 리셋 목록에 **안 넣었기 때문에** 자동으로 살아남는다. 살리는 코드를 따로 쓰지 않는다.
    * ⚠️ `load()` 는 얕은 병합이라 `parts` **안쪽** 새 부위 키에는 기본값이 안 생긴다.
-   *    읽을 땐 항상 `S.parts[k] || null`. 중첩 기본값을 믿지 않는다.
+   *    읽을 땐 항상 `partTier(k)` 를 통한다 — 없는 키는 0단이다. 중첩 기본값을 믿지 않는다.
+   *    값은 **단계 숫자(1~3)**다 — 재질 이름을 넣지 않는다(위 `frameMat` 주석).
    * 부위 키 9개(등급과 무관하게 전부 존재, 등급은 「어느 키를 그리나」만 제한):
    *   drill canopy core frame thruster (MK-I) · wing trim (MK-II) · claw ring (MK-III) */
   grade:1, parts:{},
+  /* 등급이 올라 새로 열린 부위를 「새로 열림」으로 **한 번** 보여주고 끔는다. 토스트가 아니라
+   * **정비 화면을 열었을 때** 보이면 된다(TG-08 ④) — 획득은 누적, 개방은 상태다. */
+  seen:{},
   /* 부품 조각 보유량. 위 둘과 같은 이유로 환생에서 살아남는다.
    * `load()` 의 얕은 병합은 **맨 위 키에는** 기본값을 준다 — 조각이 없던 옛 저장본도 0으로 시작한다.
    * (기본값이 안 생기는 건 `parts` 처럼 **안쪽** 키다.) */
@@ -1299,7 +1333,7 @@ $('slots').addEventListener('click', e=>{
 function openOv(title, html){
   $('ovt').textContent=title; $('ovb').innerHTML=html; $('ov').classList.add('on');
 }
-function closeOv(){ $('ov').classList.remove('on'); pickSlot=-1; }
+function closeOv(){ $('ov').classList.remove('on'); pickSlot=-1; shopNew={}; }
 $('ovx').onclick=closeOv;
 
 $('ovb').addEventListener('click', e=>{
@@ -1321,7 +1355,11 @@ $('ovb').addEventListener('click', e=>{
   const pk2=e.target.closest('[data-perk]');
   if(pk2){ buyPerk(pk2.getAttribute('data-perk')); return; }
   if(e.target.closest('#doPrestige')){ doPrestige(); return; }
+  if(e.target.closest('#buyGrade')){ buyGrade(); return; }
+  const pp=e.target.closest('[data-part]');
+  if(pp){ buyPart(pp.getAttribute('data-part')); return; }
 });
+$('aShop').onclick = shopOpen;
 
 /* 행성 목록 */
 $('bMenu').onclick=()=>{
@@ -1588,6 +1626,79 @@ function sheetHtml(){
      + '<button class="big" id="sheetGo">출격</button>';
 }
 function sheetOpen(){ cardHide(); openOv('무기 고르기', sheetHtml()); }
+
+/* ────────────────────────────────────────
+ * 정비 — **등급(⊕)과 파츠(조각)가 한 화면에 있다** (TG-08 판정 `ws:4011e5c`).
+ * 입구를 둘로 만들지 않는 게 이유다 — **등급 전후와 파츠 전후를 같은 턴에 본다.**
+ * ⚠️ 상단바에 아이콘을 더 넣지 않고 **하단 행동 바**에 붙였다. `#topL` 은 34px 세로 줄이라
+ *   네째 아이콘이 들어가면 상단바가 112 → 151px 로 커져 **격자를 뺀다**. 상단바 120px 불변은
+ *   현기 카운터를 넣을 때 지킨 선이다 — 상점 입구 하나로 그걸 깨지 않는다.
+ * ─────────────────────────────────────── */
+let shopNew = {};     // 이번 방문에만 「새로 열림」을 붙일 부위
+function partsOpen(){ const g=S.grade||1; return PARTS.filter(p=>p.g<=g); }
+/* 같은 ⊕로 지금 살 수 있는 퍼 단계 — 등급 가격만 띄우면 「비싼가」를 판단할 기준이 없다.
+ * 내 환생 지평 실측(⊕600은 안 쓰면 7번째, 쓰면 10환생 밖)이 근거다. */
+function ppAlt(){
+  const out = [];
+  for(const p of PERKS){ const l=S.perk[p.k]||0; if(l>=p.max()) continue; out.push(p.n.replace(/ \+.*$/,'')+' Lv'+(l+1)+' ⊕'+p.c(l)); }
+  return out.slice(0,3).join(' · ');
+}
+function shopHtml(){
+  const g = S.grade||1, cur = gradeDef(g), nx = GRADES[g] || null;
+  let h = '<div class="card"><p>보유 <b style="color:var(--gold)">'+fmt(S.frag)+' 조각</b> · <b>⊕'+S.pp+'</b>'
+        + ' <span style="color:var(--dim)">— 조각은 금·코어에서 떨어지고, ⊕는 환생에서 나온다</span></p></div>';
+
+  // ① 기체 등급
+  h += '<div class="card"><h4>기체 · '+cur.n+'</h4><p>'+cur.d+'</p>';
+  if(nx){
+    const can = S.pp >= nx.cost;
+    h += '<div class="row"><div style="flex:1;font-size:10.5px;color:var(--dim)">다음 · '+nx.n+'<br>'+nx.d+'</div>'
+       + '<button class="wb '+(can?'':'no')+'" id="buyGrade">교체<br>⊕'+nx.cost+'</button></div>'
+       + '<p style="color:var(--dim)">같은 ⊕로 — '+(ppAlt()||'퍼는 전부 최대다')+'</p>';
+  } else {
+    h += '<p style="color:var(--ok)">최고 등급이다. 부위 아홉 개가 전부 열려 있다.</p>';
+  }
+  h += '</div>';
+
+  // ② 파츠 — **지금 등급이 그리는 부위만** 올린다. 안 그려지는 부위를 파는 건 안 보이는 물건을 파는 것이다(TG-08 기각 ②).
+  for(const p of partsOpen()){
+    const t = partTier(p.k), full = t >= PART_MAX, c = partCost(p.k), can = S.frag >= c;
+    h += '<div class="card"><h4>'+p.n+' <span style="color:var(--dim)">'+(t?t+'단':'기본')+'</span>'
+       + (shopNew[p.k] ? ' <span style="color:var(--gold);font-size:10px">새로 열림</span>' : '')
+       + '</h4><p>'+p.d+'</p>'
+       + '<div class="row"><div style="flex:1;font-size:10.5px;color:var(--dim)">'+t+' / '+PART_MAX+'단'+(full?' (최대)':'')+'</div>'
+       + '<button class="wb '+(full?'no':(can?'':'no'))+'" data-part="'+p.k+'">'
+       + (full?'최대':'올리기<br>'+c+' 조각')+'</button></div></div>';
+  }
+  return h;
+}
+function shopOpen(){
+  const g = S.grade||1; let fresh = false;
+  for(const p of PARTS){
+    if(p.g > 1 && p.g <= g && !S.seen[p.k]){ shopNew[p.k] = true; S.seen[p.k] = true; fresh = true; }
+  }
+  if(fresh) save();
+  openOv('정비', shopHtml());
+}
+function buyPart(k){
+  const p = PARTS.find(x=>x.k===k); if(!p) return;
+  if(p.g > (S.grade||1)){ toast(gradeDef(p.g).n+' 부터 달 수 있다'); return; }
+  const t = partTier(k);
+  if(t >= PART_MAX){ toast('이미 최대다'); return; }
+  const c = partCost(k);
+  if(S.frag < c){ toast('조각이 '+(c-S.frag)+' 모자란다'); return; }
+  S.frag -= c; S.parts[k] = t+1;
+  save(); drawUI(); $('ovb').innerHTML = shopHtml();
+}
+function buyGrade(){
+  const g = S.grade||1, nx = GRADES[g];
+  if(!nx){ toast('최고 등급이다'); return; }
+  if(S.pp < nx.cost){ toast('⊕ '+(nx.cost-S.pp)+' 모자란다'); return; }
+  S.pp -= nx.cost; S.grade = g+1;
+  save(); drawUI();
+  shopOpen();                 // 새로 열린 부위에 「새로 열림」을 붙여 다시 그린다
+  toast(nx.n+'로 교체');
+}
 /* 누른 무기를 장착한다. 빈 칸이 있으면 거기, 없으면 **제일 약한 장착분**과 바꾼다.
  * ⚠️ 게임의 해제 경로는 빈 칸에만 넣는다 — 교체는 **플레이어가 직접 고를 때만** 일어난다. */
 function sheetEquip(id){
@@ -1612,6 +1723,8 @@ window.CB={ get P(){return P}, get S(){return S}, get ship(){return ship}, BAL, 
             PERKS, ppGain, doPrestige, buyPerk,
             cardAffLine, affLineFor, cardNeedsSwap, cardNewBench, cardShow, cardHide, cardMaybe,
             sheetOpen, sheetEquip, sheetHtml, toast,
+            PARTS, GRADES, PART_MAX, partTier, partCost, partsOpen, gradeDef,
+            shopHtml, shopOpen, buyPart, buyGrade,
             SHIP_MAP, SHIP_PAL, CORE_GLOW, coreGlow, drawShipSprite, NOSE_MAP, noseOf,
             BOARD_TAIL, BOARD_BODY, BOARD_NOSE, BOARD_CAN, BOARD_CORE, shipPoly,
             FRAME_MAT, FRAME_FALLBACK, frameMat,
