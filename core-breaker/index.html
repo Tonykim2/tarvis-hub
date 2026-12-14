@@ -406,7 +406,19 @@ const SHIP_MAP = [
   '....................',
   '....................'
 ];
-const SHIP_PAL = { f:'#c94bbd', fh:'#ef7ae0', c:'#0bcaaa', d:'#e05ccd', t:'#ff8ad6' };
+const SHIP_PAL = { f:'#c94bbd', fh:'#ef7ae0', c:'#0bcaaa', d:'#e05ccd', t:'#ff8ad6', fl:'#94388b' };
+
+/* `frame` 재질 3종 — 가르는 축은 **색이 아니라 색조 개수**다 (TG-08 `ws:73be932`).
+ * 작은 칸에서 색상은 안 읽히고 **명도 단계는 읽힌다** — 블록 색 때 쓴 그 근거 그대로다.
+ *   무광 1단: 본체만
+ *   유광 2단: 본체 + 위 모서리 1px
+ *   금속 3단: 본체 + 위 모서리 + **아래 1px 띠** ← 어두운 데가 같이 있어야 금속으로 읽힌다
+ * ⚠️ 기본값은 **유광**이다. 공개본이 이미 위 모서리 한 줄을 그리고 있어서, 기본을 무광으로 내리면
+ *    **지금 보이는 것이 밋밋해지는데 파츠를 아직 살 수 없어 되돌릴 방법이 없다.** 기본 선택은 표시
+ *    판정이라 TG-08이 뒤집으면 한 줄이다.
+ * ⚠️ 색조 개수는 **필요조건이지 충분조건이 아니다** — 실제로 갈리는지는 축소해 봐야 안다(TG-08). */
+const FRAME_MAT = { matte:{hi:false,lo:false}, gloss:{hi:true,lo:false}, metal:{hi:true,lo:true} };
+function frameMat(){ return FRAME_MAT[S.parts && S.parts.frame] || FRAME_MAT.gloss; }
 
 /* 노즈 6종 — `art/drafts/drill-noses.txt` (**앞 5행**, `ws:c96d574`). **장착 중 가장 높은 티어 하나**만 그린다.
  * ⚠️ 「가장 센 하나」를 `wDmg`(레벨 반영)로 고르면 **면적이 줄어드는 전환이 생긴다**:
@@ -441,9 +453,11 @@ function drawShipSprite(g, box){
   const n = SHIP_MAP.length, px = box / n;
   const nose = NOSE_MAP[noseOf()] || NOSE_MAP.drill;
   g.imageSmoothingEnabled = false;
-  const topF = [];                       // 열마다 제일 위의 프레임 픽셀
-  for(let x=0;x<n;x++){ topF[x] = -1;
-    for(let y=0;y<n;y++) if(SHIP_MAP[y][x]==='f'){ topF[x]=y; break; } }
+  const mat = frameMat();
+  const topF = [], botF = [];            // 열마다 제일 위·아래의 프레임 픽셀
+  for(let x=0;x<n;x++){ topF[x] = -1; botF[x] = -1;
+    for(let y=0;y<n;y++) if(SHIP_MAP[y][x]==='f'){ topF[x]=y; break; }
+    for(let y=n-1;y>=0;y--) if(SHIP_MAP[y][x]==='f'){ botF[x]=y; break; } }
   for(let y=0;y<n;y++) for(let x=0;x<n;x++){
     /* 앞 5행은 노즈가 선체를 덮는다 — 무기마다 그림이 달라지는 자리다.
      * ⚠️ 7행 판은 박격포·레이저가 **캐노피 10칸 중 6칸**을 먹었다. 5행으로 다시 찍어 겹침 0이 됐다
@@ -451,7 +465,8 @@ function drawShipSprite(g, box){
     const ch = (y < nose.length && nose[y][x] === 'd') ? 'd' : SHIP_MAP[y][x];
     if(ch==='.') continue;
     g.fillStyle = ch==='o' ? coreGlow()
-                : (ch==='f' && y===topF[x]) ? SHIP_PAL.fh
+                : (ch==='f' && mat.hi && y===topF[x]) ? SHIP_PAL.fh
+                : (ch==='f' && mat.lo && y===botF[x]) ? SHIP_PAL.fl
                 : SHIP_PAL[ch];
     g.fillRect(Math.round(x*px), Math.round(y*px), Math.ceil(px), Math.ceil(px));
   }
@@ -1528,6 +1543,7 @@ window.CB={ get P(){return P}, get S(){return S}, get ship(){return ship}, BAL, 
             cardAffLine, affLineFor, cardNeedsSwap, cardNewBench, cardShow, cardHide, cardMaybe,
             sheetOpen, sheetEquip, sheetHtml, toast,
             SHIP_MAP, SHIP_PAL, CORE_GLOW, coreGlow, drawShipSprite, NOSE_MAP, noseOf,
+            FRAME_MAT, frameMat,
             get cardT(){return cardT} };
 </script>
 </body>
