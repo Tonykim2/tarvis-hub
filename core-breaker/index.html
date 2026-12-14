@@ -466,21 +466,28 @@ function frameMat(){ return partTier('frame') >= 1 ? FRAME_MAT.metal : FRAME_FAL
  *   - `'weapon'` **장착 무기가 정한다**(노즈). 조각으로 또 사면 코 하나를 두 축이 다투다 — `noseOf()` 참조.
  *   - `'grade'`  **등급(`S.grade`)이 정한다.** 단계를 엹으면 한 자리가 두 가지를 말한다 — 「코어만 등급을 말한다」를 상점이 깨는 꼴이 된다.
  *   - `'color'`  **선택(도색)이라 사다리가 아니다.** 상점 모양이 달라서 따로 정한다(보류).
+ *   - `'undecided'` **축을 아직 안 정했다.** 「등급이 붙여 주는 것」인지 「사는 것」인지를 **비트맵 전에 각각 정한다**(TG-08).
+ *     모르는 걸 `'tier'` 로 두면 **안 정한 걸 정한 것처럼** 써 두는 것이다 — 상점은 어차피 `'tier'` 만 판다.
  *   ⚠️ **`thruster` 는 판정 대기라 `'grade'` 로 둔다.** TG-08 교정은 「`thruster` 1~3단(화염 길이) — 유일한 사다리」였는데,
  *     그쪽 사양과 규칙집이 **정반대로** 말한다: `art/style-bible.md` 4.3 「화염 길이는 **등급 표현 전용**」 ·
  *     `art/drafts/parts-mk1-rest-brief.md` 4절 「길이는 **등급 표현 전용**. MK-I `0.3s`·MK-II `0.45s`·MK-III `0.6s`」 · 「화염은 **항상 켜진 등급 배지**」.
  *     ⇒ 조각으로 화염을 사면 **길이가 등급과 구매 둘을 말한다** — **`core` 를 뺀 것과 같은 이유**가 한 칸 옆에서 또 생긴다.
- *     규칙집과 부딪히는 건 **멋대로 안 어기고 TG-08 판정을 받는다**(워크스페이스 규칙). 판정이 「그래도 팔자」면 **한 단어**다. */
+ *     규칙집과 부딪히는 건 **멋대로 안 어기고 TG-08 판정을 받는다**(워크스페이스 규칙).
+ *     ✅ **판정 내려왔다 (2026-12-14 밤, `ws:28b132f`): 빼라.** 그쪽도 같은 결론에 도달했다 — 그래서 이 칸은 `'grade'` 로 굳었다.
+ * 🔑 **남는 사다리는 `frame` 하나다.** 다섯 부위가 전부 이미 다른 걸 말하고 있었다 — 코=무기 · 코어=등급 · 화염=등급 · 캐노피=색.
+ *   ⇒ **조각으로 사는 것은 「아무것도 말하지 않는 것」이어야 한다**(TG-08 판정) — 게임 상태를 말하는 자리를 돈으로 사면 **그 자리가 거짓말을 한다.**
+ *   ⇒ 자유로운 축은 **재질과 색** 둘뿐이다. 도색(`canopy`)은 **색표·품목 수가 나온 뒤에** 가격을 정한다 — 그전까지 상점은 **프레임 한 줄**로 둔다. */
 const PARTS = [
   { k:'drill',    n:'드릴',   g:1, axis:'weapon', art:false, d:'끝단의 착암 날. 장착한 무기가 코를 정한다.' },
   { k:'canopy',   n:'캐노피', g:1, axis:'color',  art:false, d:'조종석 덮개. 도색은 사다리가 아니라 선택이다.' },
   { k:'core',     n:'코어',   g:1, axis:'grade',  art:false, d:'등급을 말하는 발광체.' },
   { k:'frame',    n:'프레임', g:1, axis:'tier',   art:true, max:1, d:'본체 재질. 올리면 아래 모서리에 어두운 띠가 생겨 금속으로 읽힌다.' },
   { k:'thruster', n:'추진기', g:1, axis:'grade',  art:false, d:'뒤쪽 분사구. 화염 길이는 등급을 말한다.' },
-  { k:'wing',     n:'날개',   g:2, axis:'tier',   art:false, d:'양옥 지지면.' },
-  { k:'trim',     n:'트림',   g:2, axis:'tier',   art:false, d:'외장 띄.' },
-  { k:'claw',     n:'집게',   g:3, axis:'tier',   art:false, d:'전방 집게팔.' },
-  { k:'ring',     n:'고리',   g:3, axis:'tier',   art:false, d:'코어 둘레 고리.' }
+  { k:'wing',     n:'날개',   g:2, axis:'undecided', art:false, d:'양옥 지지면.' },
+  { k:'trim',     n:'트림',   g:2, axis:'undecided', art:false, d:'외장 띄.' },
+  { k:'claw',     n:'집게',   g:3, axis:'undecided', art:false, d:'전방 집게팔.' },
+  /* 고리는 **등급3 코어 표현의 일부**다(TG-08 확정 `ws:3587c13`, 사양 2절 표). 등급이 주는 것이지 조각으로 사는 게 아니다. */
+  { k:'ring',     n:'고리',   g:3, axis:'grade',     art:false, d:'등급3 코어 둘레를 무는 발광링.' }
 ];
 function partDef(k){ return PARTS.find(p => p.k === k) || null; }
 function partSellable(p){ return !!p && p.axis === 'tier' && !!p.art; }   // 두 조건을 한 자리에 모으면 두 게이트가 못 갈라진다
