@@ -443,7 +443,11 @@ const FRAME_FALLBACK = { hi:true, lo:false };   // = 평면. 공개본이 지금
  * 🔸 **되돌리기 쉬운 표시 판정이라 추천안으로 갔다**: 1단 = 평면 / 2~3단 = 금속. TG-08이 뒤집으면 아래 한 줄이다. */
 const PART_MAX = 3;
 function partTier(k){ const v = S.parts && S.parts[k]; return (typeof v === 'number' && v > 0) ? Math.min(PART_MAX, v) : 0; }
-function partCost(k){ return 20 * Math.pow(2, partTier(k)); }   // 20 / 40 / 80 — 같은 부위 다음 단계는 ×2 (TG-08 `ws:4011e5c`)
+/* 🔴 **정가 20조각.** 20/40/80 ×2 사다리는 **집이 없어졌다** (TG-08 `ws:77931d1`) —
+ * 그 사다리는 「부위마다 1~3단」을 전제했는데, 품목을 정리하고 나니 **단계를 가진 부위가 하나도 없다**
+ * (프레임은 한 단계, 나머지는 다른 축). 다음 품목인 도색도 **선택**이라 색 하나당 같은 값이다.
+ * ⇒ 사다리가 다시 생기면 여기서 부활시킨다 — **안 쓰는 일반화를 남겨두지 않는다.** */
+function partCost(k){ return 20; }
 function frameMat(){ return partTier('frame') >= 1 ? FRAME_MAT.metal : FRAME_FALLBACK; }
 /* 부위 9개와 **어느 등급이 그리는가**. 상점은 이 구분을 그대로 쓴다 — 새 게이트를 만들지 않는다(TG-08).
  * 🔴 **`art` 가 켜진 부위만 판다** (TG-08 검수 `59e0803`, 2026-12-14). 등급(`g`)으로만 거르면
@@ -518,9 +522,28 @@ const NOSE_MAP = {
   mortar: ['....................', '........d..d........', '........d..d........', '.......dddddd.......', '.......dddddd.......'],
   laser:  ['........dddd........', '........dddd........', '........dddd........', '........dddd........', '........dddd........']
 };
-/* 코어만 등급을 말한다 — 「레벨별」이 아니라 `S.grade` 3단이다(배에는 레벨이 없다). */
-const CORE_GLOW = ['#ff5df0', '#ff86f4', '#ff9cf5'];
-function coreGlow(){ return CORE_GLOW[Math.max(0, Math.min(2, (S.grade||1)-1))]; }
+/* 코어만 등급을 말한다 — 「레벨별」이 아니라 `S.grade` 3단이다(배에는 레벨이 없다).
+ * 🔴 **색 사다리 폐기 → 면적 사다리** (TG-08 판정 `ws:77931d1`, 2026-12-14 밤).
+ *   전엔 `['#ff5df0','#ff86f4','#ff9cf5']` 로 **색만** 바꿨는데, 그쪽 실측에서 **등급이 오를수록 코어가 흐려졌다**
+ *   — 채도가 빠지고 명도만 올라 **상위 등급이 빛바랜 것처럼** 읽혔다.
+ *   근거: 휘도 상한 0.5253 이 이미 걸려 **밝기로는 사다리를 못 만든다.** 면적은 상한과 무관하다.
+ * ⇒ **색은 등급1의 선명한 마젠타 하나로 고정**하고, 등급은 **칸 수**로 말한다. */
+const CORE_COLOR = '#ff5df0';
+const CORE_GLOW = [CORE_COLOR, CORE_COLOR, CORE_COLOR];   // 유지: 바깥에서 이 배열을 읽는 도구가 있다
+function coreGlow(){ return CORE_COLOR; }
+/* 등급이 오르면 코어가 **꼬리 쪽으로** 자란다. 지도 칸 좌표 — 바꾸려면 **이 표 한 곳.**
+ * 🔑 **왜 위쪽이 아니라 아래쪽인가**: 코어 둘레 12칸은 실측으로 **캐노피 4 + 프레임 8** 이다
+ *   (y=7 줄이 `cccc`). 위로 키우면 **등급 신호가 캐노피를 깎는데**, 캐노피는 도색(선택) 자리라 **다른 걸 말하는 자리**다.
+ *   아래(y=10,11)는 전부 프레임이라 안 부딪친다. 꾸미기 축을 건드리지 않는 방향이 아래쪽 하나뿐이었다.
+ * 🔑 **왜 1→2→3칸이 아니라 4→6→8칸인가** (TG-08 숫자에서 바꾼 두 자리, 둘 다 그쪽 문서가 근거):
+ *   ① **바닥이 2×2다** — 사양 2절 「코어는 지도상 2×2다(처음 2칸이던 걸 고쳤다). 그보다 작게 두면 서명 부위가 제일 작아진다」.
+ *     1칸로 내리면 **지금 공개본보다 작아진다** — 「샀는데 작아졌다」는 노즈에서 이미 막은 모양이다.
+ *   ② **좌우 대칭** — 코어 폭이 2칸이라 홀수로 늘리면 한쪽으로 기울어진다. 증분은 **짝수여야** 한다.
+ *   ⇒ **방향·근거는 그쪽 것 그대로고 숫자만 제약에 맞췄다.** 되돌리기 쉬워 추천안으로 진행했다 — 아래 표 한 줄이다.
+ * ⚠️ 둘레 고리는 **안 쓴다** — `ring` 이 MK-III 부위로 예약돼 있어 한 자리가 두 가지를 말하게 된다(TG-08). */
+const CORE_GROW = [ [], [[9,10],[10,10]], [[9,10],[10,10],[9,11],[10,11]] ];
+function coreGrow(){ return CORE_GROW[Math.max(0, Math.min(2, (S.grade||1)-1))]; }
+function coreCells(){ return 4 + coreGrow().length; }   // 등급 1/2/3 = 4/6/8칸. 지도의 2×2 가 바닥이다
 
 /* ─── 보드 위 MK-I 드릴러 (TG-08 경유 Fable 사양, 2026-12-14) ──────────────────────
  * 전에는 마젠타 삼각 와이어프레임이었고 **커서로 읽혔다.** 토니 지시로 교체.
@@ -565,11 +588,16 @@ function drawShipSprite(g, box){
   for(let x=0;x<n;x++){ topF[x] = -1; botF[x] = -1;
     for(let y=0;y<n;y++) if(SHIP_MAP[y][x]==='f'){ topF[x]=y; break; }
     for(let y=n-1;y>=0;y--) if(SHIP_MAP[y][x]==='f'){ botF[x]=y; break; } }
+  const grow = coreGrow();
+  const grown = (x,y) => { for(const q of grow) if(q[0]===x && q[1]===y) return true; return false; };
   for(let y=0;y<n;y++) for(let x=0;x<n;x++){
     /* 앞 5행은 노즈가 선체를 덮는다 — 무기마다 그림이 달라지는 자리다.
      * ⚠️ 7행 판은 박격포·레이저가 **캐노피 10칸 중 6칸**을 먹었다. 5행으로 다시 찍어 겹침 0이 됐다
      * (`nose-fit.cjs` 6/6). 행수를 다시 늘리려면 그 도구를 먼저 돌려라. */
-    const ch = (y < nose.length && nose[y][x] === 'd') ? 'd' : SHIP_MAP[y][x];
+    /* 등급이 올린 코어 칸은 프레임을 **덮어쓴다** — 면적 사다리(`CORE_GROW`). 노즈보다는 아래에 둔다. */
+    const ch = (y < nose.length && nose[y][x] === 'd') ? 'd'
+             : grown(x,y) ? 'o'
+             : SHIP_MAP[y][x];
     if(ch==='.') continue;
     g.fillStyle = ch==='o' ? coreGlow()
                 : (ch==='f' && mat.hi && y===topF[x]) ? SHIP_PAL.fh
@@ -1708,7 +1736,7 @@ function shopHtml(){
        + '<button class="wb '+(can?'':'no')+'" id="buyGrade">교체<br>⊕'+nx.cost+'</button></div>'
        + '<p style="color:var(--dim)">같은 ⊕로 — '+(ppAlt()||'퍼는 전부 최대다')+'</p>';
   } else {
-    h += '<p style="color:var(--ok)">최고 등급이다. 부위 아홉 개가 전부 열려 있다.</p>';
+    h += '<p style="color:var(--ok)">최고 등급이다. 더 올릴 등급이 없다.</p>';
   }
   h += '</div>';
 
@@ -1786,7 +1814,8 @@ window.CB={ get P(){return P}, get S(){return S}, get ship(){return ship}, BAL, 
             PARTS, GRADES, PART_MAX, partTier, partCost, partsOpen, gradeDef,
             partDef, partMax, partSellable, shopRender, drawShopShip,
             shopHtml, shopOpen, buyPart, buyGrade,
-            SHIP_MAP, SHIP_PAL, CORE_GLOW, coreGlow, drawShipSprite, NOSE_MAP, noseOf,
+            SHIP_MAP, SHIP_PAL, CORE_GLOW, CORE_COLOR, coreGlow, CORE_GROW, coreGrow, coreCells,
+            drawShipSprite, NOSE_MAP, noseOf,
             BOARD_TAIL, BOARD_BODY, BOARD_NOSE, BOARD_CAN, BOARD_CORE, shipPoly,
             FRAME_MAT, FRAME_FALLBACK, frameMat,
             get cardT(){return cardT} };
