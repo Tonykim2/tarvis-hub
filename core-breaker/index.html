@@ -26,21 +26,36 @@ html,body{margin:0;padding:0;height:100%;background:var(--bg);color:var(--ink);
   font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;overscroll-behavior:none}
 body{display:flex;flex-direction:column;overflow:hidden}
 
-/* 상단: 돈과 진행도. 화면에서 제일 자주 보는 두 가지라 제일 위다. */
-#top{flex:0 0 auto;padding:6px 10px 2px;display:flex;align-items:flex-start;gap:8px}
-#topL{flex:0 0 auto;display:flex;flex-direction:column;gap:5px}
-.ico{width:34px;height:34px;border:1px solid var(--line);border-radius:8px;background:var(--panel);
-  color:var(--ink);font-size:15px;display:flex;align-items:center;justify-content:center;cursor:pointer;
-  font-family:inherit;padding:0;touch-action:manipulation}
+/* 상단: 돈과 진행도. 화면에서 제일 자주 보는 두 가지라 제일 위다.
+ *
+ * ⚠️ 세로를 **가로로 눕혔다** (2026-12-16, 토니 「전투 화면을 늘려라」).
+ * 전에는 아이콘 3개를 세로로 쌓고(34px×3+간격) 미니맵을 글자 위에 얹어 **120px** 를 먹었다 —
+ * 커버 974px 의 12.3%, 폴드7 폄 757px 의 15.9%. 거기에 터치 목표를 44px 로 올리면
+ * 세로 쌓기는 142px+ 가 돼 **격자를 더 뺏는다.** ⇒ 아이콘은 한 줄, 미니맵은 글자 **옆**.
+ * 높이는 「가장 큰 한 덩이」(44px 아이콘 / 44px 미니맵 / 글자 3줄)로 결정된다 ≈ 54px.
+ * 늘리고 싶으면 먼저 `test/viewport-fold.cjs` 의 보드 세로 비율 하한을 보라 — 거기서 터진다. */
+#top{flex:0 0 auto;padding:5px 8px 3px;display:flex;align-items:center;gap:7px}
+#topL{flex:0 0 auto;display:flex;flex-direction:row;gap:5px}
+/* 44px = 터치 목표 최소(애플 HIG / `test/viewport-fold.cjs` 가 네 치수에서 단언한다). 줄이지 말 것. */
+.ico{width:44px;height:44px;border:1px solid var(--line);border-radius:8px;background:var(--panel);
+  color:var(--ink);font-size:17px;display:flex;align-items:center;justify-content:center;cursor:pointer;
+  font-family:inherit;padding:0;touch-action:manipulation;flex:0 0 auto}
 .ico:active{background:#16203a}
 #topC{flex:1 1 auto;text-align:center;min-width:0}
-#cr{font-size:25px;font-weight:700;letter-spacing:-.5px;line-height:1.1}
-#crs{font-size:11px;color:var(--ok)}
-#frag{font-size:11px;color:var(--gold)}
-#topR{flex:0 0 auto;text-align:right;font-size:10.5px;color:var(--dim);line-height:1.45}
-#mini{width:54px;height:54px;border:1px solid var(--line);border-radius:7px;background:#04050a;display:block;margin-left:auto}
+/* 커버(374px)에서는 좌우 두 덩이가 260px 를 쓴다 — 숫자가 넘치지 않게 폭에 따라 줄인다. */
+#cr{font-size:clamp(17px,5.4vw,25px);font-weight:700;letter-spacing:-.5px;line-height:1.1;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#crs{font-size:11px;color:var(--ok);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#frag{font-size:11px;color:var(--gold);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* 미니맵을 글자 **옆**(2열)에 두고 글자 3줄은 1열에 쌓는다. 높이 = max(44, 3줄) ≈ 46px.
+ * 글자는 전부 11px 이상 — 10px·10.5px 였던 것을 올렸다(`test/viewport-fold.cjs` 글자 하한). */
+#topR{flex:0 1 auto;min-width:0;max-width:44%;display:grid;grid-template-columns:minmax(0,1fr) 44px;
+  column-gap:6px;align-items:center;text-align:right;font-size:11px;color:var(--dim);line-height:1.4}
+#topR>:not(#mini){min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#mini{width:44px;height:44px;border:1px solid var(--line);border-radius:7px;background:#04050a;
+  display:block;grid-column:2;grid-row:1/4;align-self:center}
 #pname{color:var(--ink);font-size:11.5px;font-weight:700}
-#goal{color:var(--gold);font-size:10px}
+#goal{color:var(--gold);font-size:11px}
 
 /* 가운데: 행성. 남는 공간을 전부 먹는다. */
 #stage{flex:1 1 auto;position:relative;min-height:120px;overflow:hidden}
@@ -57,17 +72,32 @@ body{display:flex;flex-direction:column;overflow:hidden}
 /* 아래: 무기. 스크롤되는 영역은 여기 하나뿐이다. */
 #bot{flex:0 0 auto;background:var(--panel);border-top:1px solid var(--line);
   padding:7px 8px calc(6px + env(safe-area-inset-bottom))}
-#slots{display:flex;gap:5px;margin-bottom:6px}
-.slot{flex:1 1 0;height:42px;border:1px solid var(--line);border-radius:8px;background:#0a0d16;
+/* 줄바꿈을 허용하는 이유: 옆 띄(280~380px)에서 슬롯 6칸을 한 줄로 깔면 칸당 39.3px 가 돼
+ * 터치 목표 44px 을 깨뜨린다(2026-12-16 실측). 눈금을 줄이는 대신 둘째 줄로 내린다. */
+#slots{display:flex;flex-wrap:wrap;gap:5px;margin-bottom:6px}
+.slot{flex:1 1 44px;min-width:44px;height:44px;border:1px solid var(--line);border-radius:8px;background:#0a0d16;
   display:flex;flex-direction:column;align-items:center;justify-content:center;position:relative;
   font-size:15px;color:var(--dim);cursor:pointer;touch-action:manipulation;overflow:hidden}
 .slot.on{border-color:var(--ok);color:var(--ink);background:#0d1b1c}
 .slot.sel{box-shadow:inset 0 0 0 1px var(--ok)}
-.slot .lv{font-size:8.5px;color:var(--ok);line-height:1}
+.slot .lv{font-size:11px;color:var(--ok);line-height:1}
 .slot.lock{opacity:.4}
-#wlist{max-height:30vh;overflow-y:auto;-webkit-overflow-scrolling:touch}
+/* 무기 목록이 유일한 스크롤 영역이다 ⇒ **세로 예산의 조절 나사도 여기 하나뿐**이다.
+ * 30vh 였던 것을 24vh 로 조였다(2026-12-16) — 커버 974px 에서 292→234px, 폰 844px 에서 253→203px.
+ * 줄인 만큼은 전부 `#stage` 로 간다. `clamp` 하한 132px 는 **행 두 개 + 스크롤 여지**다 —
+ * 아주 낮은 화면에서 목록이 사라져 무기를 못 사게 되는 걸 막는다. */
+/* 🔴 높이가 24vh → **29vh** 로 다시 올라갔다 (2026-12-16, TG-08 판정 A 의 조건 1).
+ * 24vh 는 보드를 넣룤려고 줄인 값이었는데, 같은 판에서 터치 목표를 34→44px 로 올려
+ * 행 높이가 56→63px 가 됐다 ⇒ **통째로 보이는 무기 행이 4→3개로 줄었다**(실측).
+ * 그건 「유일한 조작부를 글자로 긎는」 모양이라 2.1-c 위반으로 본다.
+ * 🔑 되돌리는 데 **보드는 한 화소도 안 줄었다** — 좌은 세로쌓기 화면에서 격자는 **폭에 묶여**
+ * (411px 에서 cell 15 = 390px) 무대 세로가 390px 만 넘으면 나머지는 전부 레터박스였다.
+ * ⇒ 그 여백을 목록에 돌려준 것이고, 칸 크기는 그대로다. */
+#wlist{max-height:clamp(132px,29vh,348px);overflow-y:auto;-webkit-overflow-scrolling:touch}
+/* 세로 패딩 6→4 · 아래 여백 5→4: 터치 목표 44px 는 그대로 두고 **행 박스만** 63→58px 로 줄였다.
+ * 글자도 버튼도 안 작아진다 — 줄인 건 빈 테두리뿐이다(규칙집 1.6 ⚠️ 가 금한 것은 글자·표적 축소다). */
 .w{display:flex;align-items:center;gap:7px;border:1px solid var(--line);border-radius:9px;
-  padding:6px 7px;margin-bottom:5px;background:#0a0d16;position:relative;overflow:hidden}
+  padding:4px 7px;margin-bottom:4px;background:#0a0d16;position:relative;overflow:hidden}
 .w.aff{border-color:#2d5e52}
 /* 벤치(보유·미장착): 막지 않고 권하지만 않는다 — 차오름·반전은 거두고 가격은 남긴다. */
 .w.bench{opacity:.7;background:#070910;box-shadow:inset 0 2px 3px rgba(0,0,0,.45)}
@@ -77,19 +107,21 @@ body{display:flex;flex-direction:column;overflow:hidden}
   display:flex;align-items:center;justify-content:center;font-size:14px}
 .wm{flex:1 1 auto;min-width:0}
 .wn{font-size:12px;font-weight:700;display:flex;gap:5px;align-items:center}
-.wn .tag{font-size:8.5px;color:var(--ok);border:1px solid #2d5e52;border-radius:4px;padding:0 3px}
-.wd{font-size:10px;color:var(--dim)}
-.wb{flex:0 0 auto;min-width:86px;border:1px solid var(--line);border-radius:7px;background:#101726;
-  color:var(--ink);font-size:10.5px;font-family:inherit;padding:7px 6px;cursor:pointer;line-height:1.3;
-  touch-action:manipulation;text-align:center}
+.wn .tag{font-size:11px;color:var(--ok);border:1px solid #2d5e52;border-radius:4px;padding:0 3px;line-height:1.25}
+.wd{font-size:11px;color:var(--dim)}
+.wb{flex:0 0 auto;min-width:86px;min-height:44px;border:1px solid var(--line);border-radius:7px;background:#101726;
+  color:var(--ink);font-size:11px;font-family:inherit;padding:6px 6px;cursor:pointer;line-height:1.3;
+  touch-action:manipulation;text-align:center;display:flex;flex-direction:column;
+  align-items:center;justify-content:center}
 .wb:active{background:#1a2440}
 .wb.no{color:var(--warn);border-color:#43283a}
 /* 적용 중인 도색 — 금색 테두리. 「고른 것」은 「살 수 있는 것」과 다르게 보여야 한다 */
 .wb.eqp{color:var(--gold);border-color:var(--gold)}
 .wb.lk{color:var(--gold);border-color:#4a3a1c}
 #act{display:flex;gap:5px;margin-top:6px}
-.ab{flex:1 1 0;border:1px solid var(--line);border-radius:8px;background:#101726;color:var(--ink);
-  font-family:inherit;font-size:11px;padding:9px 4px;cursor:pointer;touch-action:manipulation}
+.ab{flex:1 1 0;min-width:0;min-height:44px;border:1px solid var(--line);border-radius:8px;background:#101726;
+  color:var(--ink);font-family:inherit;font-size:11px;padding:6px 3px;cursor:pointer;touch-action:manipulation;
+  display:flex;align-items:center;justify-content:center;line-height:1.25}
 .ab:active{background:#1a2440}
 .ab.hot{border-color:var(--gold);color:var(--gold)}
 
@@ -175,6 +207,49 @@ body.juice-ease #stage.juice-a{animation:juice-in-a var(--juice-ms) ease-out}
 body.juice-ease #stage.juice-b{animation:juice-in-b var(--juice-ms) ease-out}
 /* 움직임을 줄여 달라는 기기에서는 길이를 0으로 떨어뜨린다. `!important` 는 `body` 인라인 값(`--juice-ms`)을 이기려는 것이다. */
 @media (prefers-reduced-motion:reduce){body.juice-ease{--juice-ms:0ms!important}}
+
+/* ── 넓거나 정사각인 화면: UI 를 **옆으로** 보낸다 ────────────────────────
+ * 자리: `body.rail`. 🔴 **미디어 쿼리가 아니다 — 어느 배치로 갈지는 `08-viewport.js` 의
+ * `pickLayout()` 이 두 배치의 `cell` 을 **둘 다 재서** 고른다.**
+ *
+ * 왜 재서 고르나 (2026-12-16, 규칙집 2.1-c′ 교정):
+ *   묻는 것은 처음부터 `어느 배치가 칸을 크게 주나` 하나였고, 그 답은
+ *   `cell = floor(min(stageW/cols, stageH/rows))` 를 **두 번 계산하면 그냥 나온다.**
+ *   비율·폭은 그 답의 **대리 지표**일 뿐이라 문턱을 어디 놓아도 어느 한쪽이 틀린다 —
+ *     · `min-aspect-ratio:9/10` → Z Fold 7 설치형 750×832(0.9014)가 **0.15% 차로 간신히** 통과.
+ *       세로가 **2px**만 늘면(750×834) 세로쌓기로 떨어져 보드 468→442px · 무대 비율 100%→55%.
+ *     · `min-width` 하나 → 태블릿 세로 768×1024 가 엉뚱하게 옆띠로 간다(쌓으면 cell 21, 띠는 18).
+ *   ⇒ 재면 되는 걸 대리로 두지 않는다.
+ *
+ * 붙는 조건 둘(2.1-c′):
+ *   ① **떨림 방지** — 다른 배치가 `cell` 을 **2px 이상** 키울 때만 바꾼다. 주소창이 접히며
+ *      1px씩 오가는 건 배치를 바꿀 이유가 아니다.
+ *   ② **행성 중에는 안 바뀐다** — 고르는 자리는 `go()` 한 곳뿐이다(근육 기억).
+ *   ③ 폭 600px 미만은 **계산할 것도 없이** 세로쌓기다(1차 관문). 세로는 `dvh` 가 먹는다.
+ *
+ * 배치는 그리드다(플렉스가 아니라) — HTML 순서(#top → #stage → #bot)를 안 건드리고
+ * 무대를 왼쪽에 **두 줄 통째로** 깔 수 있는 유일한 방법이다. */
+body.rail{--rail:clamp(280px,30vw,380px);
+  display:grid;grid-template-columns:minmax(0,1fr) var(--rail);
+  grid-template-rows:auto minmax(0,1fr);
+  grid-template-areas:"stage top" "stage bot";overflow:hidden}
+body.rail #top{grid-area:top;display:grid;grid-template-columns:auto minmax(0,1fr);
+  gap:6px 8px;align-items:center;padding:8px 9px 2px}
+body.rail #topL{grid-column:1;grid-row:1}
+body.rail #topC{grid-column:2;grid-row:1;text-align:right}
+body.rail #topR{grid-column:1/3;grid-row:2;max-width:none}
+/* 띠가 좁아서 숫자가 넘치지 않게 — vw 기준 clamp 는 여기선 너무 크다(1280px 에서 25px). */
+body.rail #cr{font-size:23px}
+body.rail #stage{grid-area:stage;min-height:0;min-width:0}
+/* 띠가 된 만큼 경계선도 위가 아니라 왼쪽이다. 목록은 vh 상한을 버리고 남는 세로를 다 쓴다. */
+body.rail #bot{grid-area:bot;min-height:0;display:flex;flex-direction:column;overflow:hidden;
+  border-top:none;border-left:1px solid var(--line);padding:7px 9px calc(6px + env(safe-area-inset-bottom))}
+body.rail #slots{flex:0 0 auto}
+body.rail #wlist{max-height:none;flex:1 1 auto;min-height:88px}
+body.rail #act{flex:0 0 auto}
+/* 토스트·출격 카드는 띠 **안쪽**에 걸치지 않게 — 격자를 덮지 않는다는 조항은 그대로다. */
+body.rail #toast{left:auto;right:calc(var(--rail) + 10px);transform:none;max-width:42%}
+body.rail #card{right:var(--rail);height:34%}
 </style>
 </head>
 <body>
@@ -1422,6 +1497,83 @@ function resize(){
   ctx.imageSmoothingEnabled=false;
   if(P) layout();
 }
+
+/* `#stage` 가 **창 크기와 상관없이** 바뀌는 경로가 있다 — 무기를 사면 `#wlist` 가 자라
+ * `#bot` 이 두꺼워지고 그만큼 무대가 눌린다. 그런데 `resize()` 는 `window.resize` 에만 걸려 있어서
+ * 그때 한 번도 안 불렸다. ⇒ 캔버스 픽셀 수와 `cell` 이 **옛 무대 크기에 얼어붙어** 격자가 잘렸다.
+ * 2026-12-16 실측(고치기 전): 폴드7 폄 840×757 에서 무대는 303.9px 로 눌렸는데 보드는
+ * 572px 로 그려지고 있었다 — **268px 가 화면 밖**. 데스크톱·일반 폰에서도 같았다.
+ * ⇒ 무대 자체를 관찰해서 다시 맞춘다. 콜백은 rAF 로 한 번만 모아 친다(관찰 → resize → 관찰 고리 방지).
+ * `ResizeObserver` 가 없는 환경(검사 하네스의 가짜 DOM 포함)에서는 조용히 예전 동작 그대로다. */
+let _rsPend=0, _rsW=0, _rsH=0;
+function watchStage(){
+  if(typeof ResizeObserver!=='function' || !stage.getBoundingClientRect) return;
+  const ro=new ResizeObserver(()=>{
+    if(_rsPend) return;
+    _rsPend=requestAnimationFrame(()=>{
+      _rsPend=0;
+      const w=stage.clientWidth, h=stage.clientHeight;
+      if(w===_rsW && h===_rsH) return;   // 같은 크기면 다시 만들지 않는다 — 뒷판 재생성은 싸지 않다
+      _rsW=w; _rsH=h;
+      resize(); if(typeof drawUI==='function') drawUI();
+    });
+  });
+  ro.observe(stage);
+}
+/* ── 어느 배치로 갈지 — 두 배치의 `cell` 을 **둘 다 재서** 고른다 (규칙집 2.1-c′)
+ * 비율·폭은 「어느 배치가 칸을 크게 주나」의 **대리 지표**라 문턱을 어디 놓아도 틀린다 —
+ * 실측: 비율 9/10 은 폴드7 설치형 750×832(0.9014)를 **0.15% 차**로 통과시키고,
+ * 세로가 **2px**만 늘면(750×834) 세로쌓기로 떨어져 보드가 468→442px 로 주저앉는다.
+ * 폭 하나로 갈라도 태블릿 세로(768×1024)가 엉뚱하게 옆띠로 간다(쌓으면 21, 띠는 18).
+ * ⇒ **재면 되는 걸 대리로 두지 않는다.** 예측하지 말고 두 번 입혀보고 무대 상자를 읽는다.
+ *
+ * 조건 셋:
+ *   ① 폭 600px 미만은 **계산할 것도 없이** 세로쌓기(1차 관문).
+ *   ② **떨림 방지** — 다른 배치가 `cell` 을 `RAIL_GAIN`(2px) 이상 키울 때만 바꾼다.
+ *     주소창이 접히며 1px씩 오가는 건 배치를 바꿀 이유가 아니다.
+ *   ③ **행성 중에는 높이로 안 바뀐다** — 주소창이 접혔다 펴지는 건 사람이 가만히 있는 것이라 배치를 고정한다(근육 기억).
+ *     🔴 **다만 폭이 바뀌면 행성 중에도 다시 고른다**(2026-12-16 TG-08 교정) — 접었다 펴는 건 **사람이 한 행동**이고,
+ *     거기서 안 따라오면 폴드7 을 펴도 세로쌓기로 남아 cell 13(옆띠면 18)이 된다. 부르는 자리는 **둘**이다:
+ *     `go()`(행성 입장) 와 `pickOnWidthChange()`(창 폭 변화, `14-ui.js` 의 resize 배선).
+ * ⚠️ 가짜 DOM(검사 하네스)에서는 CSS 가 안 먹혀 두 측정이 같게 나온다 ⇒ **현 배치를 유지**한다.
+ *   그래서 `innerWidth` 가 숫자가 아니면 아예 손대지 않는다 — 헤드리스 검사는 한 줄도 안 바뀐다. */
+const RAIL_MIN_W = 600;   // 1차 관문 — 이보다 좌으면 띠를 깔 자리 자체가 없다
+const RAIL_GAIN  = 2;     // 바꾸려면 cell 이 이만큼은 커져야 한다(px)
+function cellIn(w,h){ return Math.max(2, Math.floor(Math.min(w/P.cols, h/P.rows))); }
+let _pickW = -1;             // 마지막으로 **고를 때** 본 창 폭. 높이는 안 적는다 — 아래 `pickOnWidthChange` 참조
+function pickLayout(){
+  if(!P || typeof window.innerWidth !== 'number') return;
+  const b = document.body.classList;
+  const was = b.contains('rail');
+  _pickW = window.innerWidth;
+  if(window.innerWidth < RAIL_MIN_W){ b.remove('rail'); return false; }
+  b.remove('rail'); const colC = cellIn(stage.clientWidth, stage.clientHeight);
+  b.add('rail');    const railC = cellIn(stage.clientWidth, stage.clientHeight);
+  /* 현 배치를 기준으로 **상대편이 2px 이상 크지 않으면** 그대로 둔다.
+   * 처음 부를 때도 같은 규칙을 쓴다 — 초기 상태는 세로쌓기라, 띠가 이기면(폴드7 18 vs 13) 그때 넘어간다. */
+  const useRail = was ? !(colC >= railC + RAIL_GAIN) : (railC >= colC + RAIL_GAIN);
+  if(useRail) b.add('rail'); else b.remove('rail');
+  return useRail;
+}
+
+/* 🔴 **접었다 펴는 것은 행성 중에도 따라가야 한다** (2026-12-16, 규칙집 2.1-c′ 조건 ③ 교정).
+ * 처음엔 「행성 중에는 안 바뀐다」를 그대로 받아 고르는 자리를 `go()` 하나로 두었는데,
+ * 그러면 **폴드7 을 펴는 순간 배치가 안 따라온다** — 411→749 로 넓어졌는데 세로쌓기가 유지돼
+ * 749×654 에서 **cell 11**(옆띠였으면 18)이 된다. 다음 행성까지 그 상태로 산다.
+ *
+ * 🔑 **가름은 높이가 아니라 폭이다.**
+ *   · 높이만 바뀜다 = 주소창·제스처바가 접혔다 펴는 것 ⇒ 사람은 가만히 있다 ⇒ **배치 고정**(근육 기억).
+ *   · 폭이 바뀜다 = 기기를 접거나 포거나 창을 끌었다 ⇒ **사람이 한 행동**이라 배치가 따라가는 게 맞다.
+ * ⇒ 폭이 바뀔 때만 다시 고른다. 떨림방지(2px)는 `pickLayout()` 안에 그대로 살아 있어
+ *   폭이 조금 바뇌도 이득이 없으면 안 바뀐다. */
+function pickOnWidthChange(){
+  if(!P || typeof window.innerWidth !== 'number') return false;
+  if(window.innerWidth === _pickW) return false;      // 높이만 바뀐 것 — 손대지 않는다
+  const was = document.body.classList.contains('rail');
+  pickLayout();
+  return document.body.classList.contains('rail') !== was;
+}
+
 function layout(){
   cell = Math.max(2, Math.floor(Math.min(VW/P.cols, VH/P.rows)));
   ox = Math.floor((VW - cell*P.cols)/2);
@@ -1438,6 +1590,10 @@ function layout(){
   repaintAll();
   paintSky();
 }
+
+/* 관찰 시작은 여기서 한다 — 14-ui.js 의 배선에 의존하지 않게. 콜백은 rAF 뒤라
+ * 그 시점엔 `P` · `drawUI` 가 전부 서 있다. */
+watchStage();
 
 /* ─── 바탕 — 별 몇 점 (2026-12-14) ───────────────────────────────────────────────
  * 격자 밖이 순수 검정이라 행성이 「빈 화면 위의 도형」으로 떠 있었다. 별을 깔되 **격자와 경쟁하지 않게** 셋을 건다:
@@ -1733,7 +1889,15 @@ function hit(i, dmg, depth){
   S.cr += got; runCR += got;
   let n = 1;
   burst(gx(i), gy(i), t);
-  if(t===GOLD || t===CORE) pops.push({x:gx(i),y:gy(i),v:'+'+fmt(got),c:palOf(t).burst,l:1});
+  /* 🔴 금·코어 `+CR` 팔업은 **뿔다** (2026-12-16, 규칙집 2.3-c · 주문서 `꺼지는-칸-섬광.md`).
+   * 지우면 **아무것도 안 사라졌다** — 종류는 파편 색이, 수량은 상단바가 이미 들고 있었다(2.5 중복).
+   * 더붙여 금 팔업 `#ffc552` 는 휘도 0.6180 으로 상한 0.5253 을 넘고 있었다.
+   * ⇒ 대체는 바로 아래 `flashAdd` 다 — **같은 커밋에서** 들어가야 한다는 게 판정 조건이었다.
+   *   빼고 비워두면 **큰 블록이 보통 블록과 같은 반응**이 된다 — 토니가 말한 「멋이 없다」를 하나 더 만드는 일이다.
+   * ⚠️ 연쇄 6+ 팔업(`11-weapons.js`)은 **남긴다** — 연쇄 깊이는 다른 자리에 없고 무기 선택을 바꿀다(2.3-c 표). */
+  /* 꺼지는 칸 섬광 — 금·코어·장갑만. 장갑은 CR 2.5배를 주면서 반응이 0 이었다(리텐션 C-1).
+   * 보통 칸·폭발은 안 받는다 — 받으면 후반에 화면 절반이 섬광이고 그때 금·코어가 묻힌다(2.3-d). */
+  if(t===GOLD || t===CORE || t===ARMOR) flashAdd(i, t);
   /* 🔔 반응 층 — **깨진 종류를 그대로 넘긴다.** 어떤 효과가 붙는지는 `11b-juice.js` 의 표가 정한다.
    * ⚠️ 여기서 소리·흔들림을 직접 고르지 않는다 — 고르면 사건 표가 두 군데로 갈라진다. */
   juice(t===CORE ? 'core' : t===GOLD ? 'gold' : t===ARMOR ? 'armor' : 'brk');
@@ -1743,11 +1907,12 @@ function hit(i, dmg, depth){
   if(t===GOLD || t===CORE){
     const fr = t===CORE ? BAL.fragCore : (Math.random() < BAL.fragGold ? 1 : 0);
     if(fr) S.frag += fr;
-    /* 🔴 **조각 팝업은 기본으로 꺼져 있다 — 옛 TG-08 판정과 충돌하기 때문이다.**
-     * 위 주석의 판정은 「획득은 사건이 아니라 누적」이라 **토스트를 안 띄운다**였고, 새 주문서(반응층 4번)는
-     * 「획득 수치 팝업 — CR·조각」을 넣으라고 한다. 토스트(상단 알림)와 블록 위 뜨는 숫자는 다른 물건이지만
-     * **「누적은 알리지 않는다」는 이유는 둘 다에 걸린다.** ⇒ 멋대로 고르지 않고 스위치 뒤에 두고 아디 판정에 올렸다.
-     * ⚠️ CR 은 이미 뜬다(바로 위 `pops.push`) — 주문서의 「지금 조용히 올라간다」는 **조각에만 맞는 말**이다. */
+    /* 🔴 **조각 팝업은 영구로 꺼져 있다 — 판정이 났고 기각이다**(2026-12-16 TG-08, 규칙집 2.3-c).
+     * 「칸이 깨지는 순간 그 칸에서 나는 것은 허용, 깨진 뒤에도 떠올라 남는 것은 금지」 ⇒ 떠오르는 숫자는 금지 쪽이다.
+     * 1.1-b 시험도 떨어졌다 — 지워도 사라지는 게 없다(누적은 상단바가 상시로 든다).
+     * ⇒ **스위치는 지우지 않고 둔다. 공개본에서 켜지 않는다.**
+     * ⚠️ 옛 주석의 「CR 은 이미 뜬다(바로 위 pops.push)」는 **낡았다** — 그 팝업은 같은 판정으로 사라졌고,
+     *   지금 그 자리를 맡은 것은 **꺼지는 칸 섬광**(`13-fx.js` `flashAdd`)이다. */
     if(fr && JUICE.popup.on && JUICE.popup.frag){
       pops.push({x:gx(i), y:gy(i)-cell*0.6, v:'◆'+fr, c:palOf(t).burst, l:0.9});
       juiceStat.pops++;
@@ -2267,7 +2432,11 @@ function skill3Step(dt){
       if(got>0){
         P.seized[i]=EMPTY;                      // 같은 자리를 두 번 걷지 않는다
         S.cr += got; runCR += got; seizedCR += got;
-        pops.push({x:gx(i),y:gy(i),v:'+'+fmt(got),c:palOf(t).burst,l:1});
+        /* 🔴 칸별 `+CR` 팝업은 **뻤다** (2026-12-16, 아디 주문서 4절 · 규칙집 2.3-c).
+         * 그게 유지였던 유일한 근거는 「`13-fx.js` 에 쓸기 연출이 0건이라 이 숫자가 스킬이 돌고 있다는 유일한 증거」였는데,
+         * **같은 커밋에서 쓸기 열이 들어왔다**(`13-fx.js` `drawSweep()`) ⇒ 근거가 없어졌고 이제는 같은 사실을 두 번 말한다(2.5).
+         * ⚠️ 장부는 그대로다 — 위 세 줄(`S.cr`·`runCR`·`seizedCR`)이 회수 총액을 들고 있고,
+         *   그 총액은 `flushWinToast()` 의 「⚑ 압류 회수 +N CR」 이 띄운다. **수량은 잃지 않았다.** */
       }
     }
     skill3Col++;
@@ -2350,6 +2519,7 @@ function frame(ts){
    *   `step()` 안에 숨기면 측정기가 못 보고, 그럼 이 게임에서 두 번 터진 「측정기에서만 통과한다」가 또 난다.
    * ⚠️ `cardTick`·`draw` 는 **안 느려진다** — 카드 타이머는 사람이 읽는 4초고, 그걸 늑추면 사양이 바뀜다. */
   juiceTick(dt);
+  flashTick(dt);   // 꺼지는 칸 섬광 수명(ms). 시간을 **안 먹는다** — `dt` 를 읽기만 하고 줄이지 않는다(히트스톱과 다른 자리)
   const jdt = dt * juiceScale();
   try{ step(jdt); cardTick(dt); draw(); }
   catch(e){
@@ -2424,7 +2594,7 @@ let fxU=1, fxG=1;
 /* `fireSeq`·`sawStamp`·`_prevSawA` 는 프레임마다 리셋하지 않는다 — 발사 누적 횟수(세계 문법 A 「돈다」)와
  * 회전톱 「찍는다」 도장의 0.10초 굳음은 이전 프레임 값을 기억해야 하는 상태다. `zone` 은 이번 프레임에
  * 실제로 쓴 구역(tier 0 이면 0으로 강제)을 적는다 — `art/drafts/world-fx-motion-20261215.md` 4절. */
-const fxStat = { prims:0, muzzle:null, charge:null, saw:null, zone:0, fireSeq:{}, sawStamp:null };
+const fxStat = { prims:0, muzzle:null, charge:null, saw:null, sweep:null, zone:0, fireSeq:{}, sawStamp:null };
 /* ─── 회전톱 자전 — 「돌고 있음」이 읽히게 (2026-12-15, 토니 `3959` · 주문서 `art/orders/2026-12-15-core-breaker-회전톱-회전가독성.md`) ──
  * 🔑 **병은 「약하다」가 아니라 에일리어싱이었다.** 예전 `phi = sawA*2.5` 는 22.5 rad/s(3.58 바퀴/초)라 8톱니에서
  *   톱니 하나가 0.0349초 = **2.1프레임**만에 다음 톱니 자리로 갔고, 톱니 다각형은 N각 회전대칭이라 그 뒤 모양이
@@ -2517,12 +2687,120 @@ function fxM(x,y,w,h){
   if(!m) fxStat.muzzle={x0:x,y0:y,x1:x+w,y1:y+h};
   else { if(x<m.x0) m.x0=x; if(y<m.y0) m.y0=y; if(x+w>m.x1) m.x1=x+w; if(y+h>m.y1) m.y1=y+h; }
 }
+/* ─── 압류 쓸기 열 (스킬 3 「일괄 결재」 · 구역 3) ─────────────────────────────────────────────
+ * 주문서 `art/orders/2026-12-16-core-breaker-압류-쓸기-연출.md` · 근거 규칙집 **2.3-c**.
+ *
+ * 🔑 **왜 그렸나 — 1.1-b 시험.** 이 열을 지우면 「거두는 중」이라는 사실이 통째로 사라진다:
+ *   압류는 `P.type` 을 한 칸도 안 바꾸고(`P.seized` 장부만 지운다) 승리 토스트는 **끝난 뒤에** 뜬다
+ *   ⇒ 쓸기가 도는 0.78초 동안 화면에 그 사실을 들고 있는 것이 **이 열뿐**이다.
+ *   그래서 같은 커밋에서 칸별 `+CR` 팝업을 뺐다 — 숫자가 유일한 신호였던 근거가 여기서 없어진다(2.5).
+ *
+ * ⚠️ **상태는 읽기만 한다.** `skill3Col` 은 「다음에 걷을 열」이라 **그 왼쪽은 이미 거둬졌고 거기부터는 남아 있다**
+ *   — 그 경계가 곧 이 열이다. 판정·수치·장부(`seizeValue`·`SEIZE_RATE`·`seizedCR`)는 여기서 한 줄도 안 건드린다.
+ *
+ * 규칙집에서 따라오는 다섯 가지와 이 구현이 그걸 어떻게 지키는가:
+ *   밝기 2.2  — 색은 `SWEEP_C`(아래). 합성 **뒤** 화소로 재서 0.5253 아래다(`test/skills.cjs` 쓸기 절·샷 도구가 잰다).
+ *   색   2.1-e — 블록 다섯 색상대(40·274·14·219·217)를 피한다. **무채색이라 색상각 자체가 없다** ⇒ 어느 색상대와도 안 겹친다.
+ *   형태 2.1   — 칸 **안쪽**에 1px 들여 찍는다. 칸 경계선·칸 사이 틈을 한 화소도 안 덮는다. 번짐·발광·그라디언트 없음.
+ *   수명 2.3   — 이번 프레임의 열만 그린다. 잔상·궤적·파티클 0건. `skill3Col<0` 이면 호출 자체가 `fxStat.sweep=null` 로 끝난다.
+ *   층수 2.3-d — 그리기 하나뿐. 흔들림·히트스톱·소리를 여기 걸지 않는다(시간을 안 먹는다 ⇒ `pace.cjs` 가 안 움직인다).
+ *
+ * 🔑 **왜 한 줄 `fillRect` 가 아니라 칸마다 찍나**: 세로로 통째 칠하면 칸 사이 가로 틈까지 덮여 **그 열에서만 칸 경계가 사라진다**(2.1).
+ *   칸마다 찍으면 틈이 남는다. 구역 3 의 세계 문법이 「찍는다」(보간 없음)이고, 레이저가 **줄**에 쓰는 어휘와 같은 모양이다 —
+ *   압류는 그 **열** 판이다.
+ * 🔑 **걷힌 칸만 따로 표시하지 않는다**(일부러 뺀 것): 자리별 액수는 플레이어가 바꿀 행동이 없고(1.4) 총액은 토스트가 든다(2.5).
+ *   그걸 그리면 방금 뺀 `+CR` 팝업이 사각형 옷을 입고 돌아온다. */
+/* 🔴 **첫 판은 반투명 중간 톤(`#929292` · 알파 0.6)이었고, 그건 틀렸다** (2026-12-16, 샷을 눈으로 보고 잡았다).
+ *   재보면 합성 휘도가 일반 블록(0.2139) 위에서 0.2494 — **대비 1.29:1**. 바탕 위에선 보였고
+ *   블록 위에선 **안 보였다.** 보드가 빽빽한 행성일수록 「거두는 중」이 사라진다 ⇒ 1.1-b 를 실질적으로 떨어졌다.
+ *   ⚠️ 수치는 다 통과했다(상한 아래·스냅 무결책). **검사가 통과한 것과 보이는 것은 다른 질문이다.**
+ * ⇒ 고친 것 둘: ① 톤을 주체의 **제일 밝은** 톤으로 올리고 ② **불투명**으로 바꿨다.
+ *   불투명이 맞는 이유는 두 가지다 — 구역 3 레이저가 **줄**을 찍는 방식이 이미 「칸 안쪽 불투명 도장」이고
+ *   (바로 위 `s.k==='laser'` · gz===3), 알파가 0 이면 **체력 축을 아예 안 빌린다**(2.1-d · 2.3-e 시비가 통째로 없어진다).
+ *   더해서 합성 휘도가 **바탕과 무관하게 색 그자체**가 돼 재기도 쉬워진다. */
+const SWEEP_C = '#bcbcbc';   // 구역 3 주체(압류 집행관)의 **제일 밝은** 톤과 같은 값 — 거두는 주체가 하는 일이라 거기서 가져왔다.
+                             // 휘도 0.5029 — 상한 0.5253 의 95.7%. 무채색이라 색상각이 없고, 그래서 블록 다섯 색상대 어느 쪽과도 안 부딪친다.
+                             // 역할 이름을 따로 둔 이유는 2.1-e: 주체 스프라이트가 톤을 바꿀 때 이 열이 조용히 따라가면 안 된다.
+                             // 값이 갈라지면 `test/skills.cjs` 가 울린다(휘도 상한도 거기서 같이 잰다).
+const SWEEP_A = 1;           // 불투명. 알파를 안 쓰므로 **체력 축(2.1-d)과 섮일 여지 자체가 없다.**
+                             // ⇒ 합성 뒤 화소 휘도 = 색 그자체 = 0.5029, 바탕이 무엇이든 같다(금 블록 위에서도).
+/* 🔴 **산 블록 위에는 안 찍는다** (2026-12-16 TG-08 판정).
+ * 빈 칸 위는 승인됐다 — 거둔 자리도 쓸고 간 자리다. 그런데 **남아 있는 블록을 덮는 건 다르다**:
+ * 구역 3 은 `timed pct 0.72` 로 **블록을 28% 남긴 채** 승리한다 ⇒ 쓸기 열은 **산 칸 위를 지나간다.**
+ * 그 칸은 아직 체력을 보여주고 있는 칸이라, 그 위에 도장을 올리면 **체력 축을 덮는 것**이다(2.1-d).
+ * ⇒ 살아 있는 칸은 건너뛰고, **빈 칸에만** 찍는다. 열은 끊기지만 그게 사실에 맞는 그림이다. */
+function drawSweep(){
+  if(!P || typeof skill3Col !== 'number' || skill3Col < 0 || skill3Col >= P.cols) return;
+  const g = fxG, w = Math.max(1, g-2), off = Math.floor((g-w)/2);   // 칸 안쪽 1px(작은 칸에서는 0). 칸 밖으로 못 나간다
+  const X = ox + skill3Col*cell + off;
+  ctx.fillStyle = SWEEP_C; ctx.globalAlpha = SWEEP_A;
+  let drew = 0, skipped = 0;
+  for(let y=0;y<P.rows;y++){
+    if(P.type[y*P.cols + skill3Col] !== EMPTY){ skipped++; continue; }
+    fxR(X, oy + y*cell + off, w, w); drew++;
+  }
+  ctx.globalAlpha = 1;
+  fxStat.sweep = { col:skill3Col, x:X, y:oy+off, w:w, cells:drew, skipped:skipped, c:SWEEP_C, a:SWEEP_A };
+}
+
+/* ─── 꺼지는 칸 섬광 — 금·코어 `+CR` 팔업의 대체 연출 ───────────────────────────
+ * 주문서 `art/orders/2026-12-16-core-breaker-꺼지는-칸-섬광.md` · 근거 2.3 · 2.3-c · 2.1-d.
+ *
+ * > **깨지는 칸이 사라지기 전, 그 칸 자리에서 「성한 상태의 밝기」로 한 번 돌아갔다 꺼진다.**
+ *
+ * 🔑 **새 색을 만들지 않는다.** 그 칸 자신의 본체색으로 돌아가는 것뿐이다 — 보드는 알파에 체력을
+ *   싱고 있어(`PAL[x].a(f)`) 깨지기 직전 칸은 **이미 어둡다**(빈사 금 0.1267 · 성한 금 0.6180).
+ *   f=1 로 한 번 돌아가면 그게 곧 섬광이다.
+ * 🔑 **휘도 사다리가 공짜로 지켜진다**(2.1-d): 금 0.6180 > 코어 0.4196 > 장갑 0.2536.
+ *   ⇒ 🔴 **종류별 세기 상수를 두지 않는다** — 두면 언젠가 장갑이 금보다 세진다(주문서 3절).
+ * ⚠️ 보통 칸·폭발은 **안 받는다** — 받으면 후반에 화면 절반이 섬광이고 그때 금·코어가 묻힌다(2.3-d).
+ * ⚠️ 꼬리(페이드아웃)를 안 남긴다 — 꼬리가 남으면 「떠오르는 것」 쪽으로 넘어간다(2.3-c).
+ * 🔑 그리는 자리는 **본 캠버스**다(뒷판 `layer` 가 아니라). 칸은 깨진 순간 뒷판에서 지워졌으므로
+ *   그 위에 같은 자리·같은 크기로 한 번 얻으면 **크기·위치가 그대로**이고 뒷판 재생성도 안 건드린다. */
+const FLASH_MS = 63;            // 60~66ms 가운데. 프레임이 아니라 **초**라 60Hz·120Hz 가 같은 시간이다
+const FLASH_FRAC = 0.10;        // 한 프레임에 섬광 칸이 보드의 10% 를 넘으면 그 프레임은 묶는다(2.3-d 번짝임)
+let flashes = [];               // {i, t, ms} — 길어야 수십 개고 프레임마다 비워진다
+function flashAdd(i, t){ if(P) flashes.push({ i:i, t:t, ms:FLASH_MS }); }
+function flashTick(dt){
+  if(!flashes.length) return;
+  const ms = dt*1000;
+  let w = 0;
+  for(let k=0;k<flashes.length;k++){ const f=flashes[k]; f.ms -= ms; if(f.ms > 0) flashes[w++] = f; }
+  flashes.length = w;           // 수명이 끝나면 **그 프레임부터 안 그린다** — 페이드 없다
+}
+function flashReset(){ flashes.length = 0; }
+function drawFlash(){
+  if(!P || !flashes.length) return;
+  const cap = Math.max(1, Math.floor(P.cols*P.rows*FLASH_FRAC));
+  const n = Math.min(flashes.length, cap);
+  const g = cell-(cell>4?1:0);
+  for(let k=0;k<n;k++){
+    const f = flashes[k], x = f.i%P.cols, y = (f.i-x)/P.cols;
+    const px = ox + x*cell, py = oy + y*cell;
+    if(stamp){
+      /* 성한 상태 = `crackStage(1)` 의 도장. 칸을 그리던 그 그림 그대로라 경계가 안 바뀐다. */
+      const h0 = Math.imul(x, 374761393) + Math.imul(y, 668265263) | 0;
+      const h = Math.imul(h0 ^ (h0>>>13), 1274126177);
+      const col = crackStage(1)*STAMP_VARS + ((h>>>16) & 3);
+      ctx.globalAlpha = palOf(f.t).a(1);
+      ctx.drawImage(stamp, col*stampT, (f.t-1)*stampT, stampU, stampU, px, py, cell, cell);
+      ctx.globalAlpha = 1;
+    } else {
+      ctx.fillStyle = 'rgba('+palOf(f.t).board+','+palOf(f.t).a(1)+')';
+      fxR(px, py, g, g);
+    }
+  }
+  fxStat.flash = { n:n, held:flashes.length-n, cap:cap };
+}
+
 function drawFx(){
   const u = fxU = Math.max(1, Math.round(cell*0.14));
   const g = fxG = cell-(cell>4?1:0);
-  fxStat.prims=0; fxStat.muzzle=null; fxStat.charge=null; fxStat.saw=null;
+  fxStat.prims=0; fxStat.muzzle=null; fxStat.charge=null; fxStat.saw=null; fxStat.sweep=null; fxStat.flash=null;
   fxMW = ox-RIM_PAD-1; if(fxMW<LASER_MUZZLE_MIN) fxMW=0;
   ctx.globalAlpha=1; ctx.lineCap='butt'; ctx.lineJoin='miter';
+
+  drawFlash();   // 꺼지는 칸 섬광 — **제일 밑**이다. 칸 자체의 사건이니 탄·파편·톱날은 그 위를 지나가는 게 맞다
 
   /* 구역 문법 — `W` 는 01-balance.js 가 쓰는 전역이다, 여기선 읽기만 한다. tier 0(칸 6px 미만)은
    * 4절 폴백으로 구역을 강제로 0 되돌린다 — 작아서 안 보이는 문법을 그릴 비용만 쓰지 않는다. */
@@ -2846,6 +3124,8 @@ function drawFx(){
       }
     }
   }
+
+  drawSweep();   // 압류 쓸기 열 — 맨 나중이다. 승리 뒤라 탄·톱날과 같은 프레임에 거의 안 만나지만, 만나면 이게 위다
 }
 
 /* ─── 보드 위 구역 주체 (구역 1~3) ────────────────────────────────────────
@@ -3275,6 +3555,7 @@ function go(i){
   skillsResetPlanet();    // 구역 스킬 플래그 리셋 — 재도전도 go(P.idx) 라 번호만으로는 「새 행성」을 구분 못 한다
   cleared=false; failed=false; runCR=0; bestChain=0; lastChain=0; autoNext=0; autoRetry=0;
   cool={}; shots=[]; parts=[]; pops=[]; dirty=[]; sawBite=0;
+  flashReset();           // 섬광은 칸의 사건이다 — 판이 바뀜면 지난 판의 칸이 새 판 위에 뜨면 안 된다
   const g=P.def.goal;
   goalTimer = g.sec || (g.t==='timed'?g.sec:0) || 0;
   /* 행성 전환 이징 — 보드를 감싼 `#stage` 의 불투명도만 0 → 1 로 올린다(캔버스에는 안 건다).
@@ -3284,6 +3565,9 @@ function go(i){
     const c=$('stage').classList, a=c.contains('juice-a');
     c.remove(a?'juice-a':'juice-b'); c.add(a?'juice-b':'juice-a');
   }
+  /* 배치를 고르는 유일한 자리다(규칙집 2.1-c′ ③ 「행성 중에는 안 바뀐다」).
+   * 주소창이 접혀 창이 커져도 배치는 그대로고 칸 크기만 따라온다 — 그게 의도된 것이다. */
+  pickLayout();
   resize();
   if(!layer) layout();
   ship.x = ox + P.cols*cell*0.5;
@@ -3312,7 +3596,9 @@ function offline(){
 /* ═══════════════════════════════════════════════════════════════
    16. 시작
    ═══════════════════════════════════════════════════════════════ */
-window.addEventListener('resize', ()=>{ resize(); drawUI(); });
+/* 창 크기가 바뀔 때: **폭이 바뀜을 때만** 배치를 다시 고른다(접었다 펴는 것).
+ * 높이만 바뀜면(주소창 접힘) 배치는 고정이고 칸 크기만 따라온다 — `08-viewport.js` 의 `pickOnWidthChange` 주석. */
+window.addEventListener('resize', ()=>{ pickOnWidthChange(); resize(); drawUI(); });
 if(!S.slots || S.slots.length<BAL.slotsMax){
   const s=new Array(BAL.slotsMax).fill(null);
   (S.slots||[]).forEach((v,i)=>{ if(i<BAL.slotsMax) s[i]=v; });
@@ -3634,11 +3920,26 @@ window.CB={ get P(){return P}, get S(){return S}, get ship(){return ship}, BAL, 
             RIM_COLOR, RIM_PAD, RIM_MIN_CELL, get rimOn(){return rimOn}, get cell(){return cell},
             FRAME_MAT, FRAME_FALLBACK, frameMat, FRAME_METAL_OVER, frameOver,
             get shots(){return shots}, get parts(){return parts}, get sawBite(){return sawBite}, get cool(){return cool},
+            /* `pops` 도 내놓는다 — 쓸기 연출을 **화소로** 재려면 같은 보드의 두 시점을 빼야 하는데,
+             * 그 사이에 떠 있는 다른 팝업(`10-impact.js:22`)이 섮이면 「바뀜 화소」가 쓸기가 아니게 된다.
+             * 실측에서 그걸 비우려고 여는 창구다(`tools/cb-metrics/skill3-sweep-shots.cjs`). 게임은 이걸 안 쓴다. */
+            get pops(){return pops},
             /* 반응 층 — `test/juice.cjs` 가 스위치를 끕 켜며 재고, `juiceStat` 으로 「몇 번 울리라고 시켰나」를 센다.
              * 소리 자체는 헤드리스에서 확인할 수 없다 — 「들렸다」로 적지 말 것. */
             JUICE, JUICE_FADE, JUICE_HOLD, JSND, JSND_RATE, juice, juiceTick, juiceScale, juiceShake,
             juiceStat, juiceStatReset, juiceResetPlanet, juiceEaseSync,
             FXC, FX_LIFE, SHOT_CAP, LASER_CHARGE, LASER_MUZZLE_MIN, FIRE_RATE, laserRow, drawFx, fxStat,
+            /* 배치 선택 — `test/viewport-fold.cjs` 가 「재서 고른 것이 정말 큰 쪽인가」를 직접 대조한다.
+             * 대리 지표(비율·폭)로 돌아가면 그 단언이 먼저 깨진다. */
+            pickLayout, pickOnWidthChange, RAIL_MIN_W, RAIL_GAIN,
+            /* 압류 쓸기 열 — `test/skills.cjs` 가 색·불투명도를 직접 읽고 휘도를 재다(베끼면 원본이 바뀔 때 안 따라온다).
+             * 「이번 프레임에 실제로 그린 것」은 `fxStat.sweep` 이다 — 안 그렸으면 `null`. 그래야 「호출 0건인데 통과」를 막는다. */
+            SWEEP_C, SWEEP_A, drawSweep,
+            /* 꺼지는 칸 섬광 — 검사가 수명·사다리·묶기를 직접 재다. `fxStat.flash` 는 「이번 프레임에 실제로 그린 수」다. */
+            FLASH_MS, FLASH_FRAC, flashAdd, flashTick, flashReset, drawFlash, get flashes(){return flashes},
+            /* `PAL` 을 내놓는 이유: 섬광 휘도 사다리를 검사가 **직접 계산**하게 하려는 것이다.
+             * 값을 검사에 베껴 박으면 팔레트가 바뀔 날 검사만 옮은 값으로 통과한다(02-tiles.js 머리 경고와 같은 자리). */
+            PAL, palOf,
             get ox(){return ox}, get oy(){return oy},
             get cardT(){return cardT} };
 </script>
