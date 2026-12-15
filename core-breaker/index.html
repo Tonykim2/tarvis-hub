@@ -149,6 +149,32 @@ body{display:flex;flex-direction:column;overflow:hidden}
 .pl .n{font-size:12px;font-weight:700}
 .pl .g{font-size:9.5px;color:var(--dim);line-height:1.5}
 kbd{background:#141c30;border:1px solid var(--line);border-radius:4px;padding:1px 4px;font-size:10px}
+
+/* ── 전환 이징 (`JUICE.ease`, 기본 꺼짐) ─────────────────────────────────────
+ * 전부 `body.juice-ease` 아래에만 산다 — 그 클래스는 `juiceEaseSync()`(14-ui.js)가 스위치를 보고 붙인다.
+ * ⇒ 꺼져 있으면 아래 규칙은 **하나도 안 걸린다.** 길이는 `--juice-ms` 하나(= `JUICE.ease.ms`)뿐이다.
+ * 문법은 하나다: **나타날 때 페이드 + 8px 올라오기, 사라질 때 페이드만.**
+ *  · `display:none` 은 전환이 안 걸려서, 켜진 동안엔 `display:flex` 로 두고 `visibility` 로 감춘다.
+ *  · 사라지는 중엔 `pointer-events:none` — 꺼진 판과 **같은 순간에** 아래 버튼이 눌리게. 눌리는 시간은 규칙이라 안 늘린다.
+ *  · 진입 카드는 **아래에서** 올라온다(+Y → 0). 격자 쪽으로 넘어가는 구간이 없다 — 튕김(overshoot) 곡선을 쓰지 않는 이유다.
+ *  · 겹침 창(`#ov`)은 바탕은 페이드만 하고 **내용(`#ovh`·`#ovb`)만** 올라온다 — 바탕이 움직이면 화면 위 가장자리가 열린다.
+ *  · ⚠️ `#ovb` **안쪽 자식**에는 키프레임을 걸지 않는다. 구매 때마다 `innerHTML` 을 통째로 갈아서 매번 처음부터 재생된다(규칙집 1.7).
+ *  · 행성 전환은 `#stage`(캔버스를 감싼 상자)의 **불투명도만.** 캔버스 자체·이동·확대는 안 건다 — 칸 경계가 다시 샘플링돼 흐려진다(2.1).
+ *    `go()` 가 `juice-a`/`juice-b` 를 번갈아 붙여 다시 재생시킨다(이름만 다른 같은 키프레임 — 강제 리플로 없이 재시작하려는 것). */
+body.juice-ease #card,body.juice-ease #ov{display:flex;visibility:hidden;opacity:0;pointer-events:none;
+  transition:opacity var(--juice-ms) ease-in,transform 0s linear var(--juice-ms),visibility 0s linear var(--juice-ms)}
+body.juice-ease #card.on,body.juice-ease #ov.on{visibility:visible;opacity:1;pointer-events:auto;
+  transition:opacity var(--juice-ms) ease-out,transform var(--juice-ms) ease-out,visibility 0s}
+body.juice-ease #card,body.juice-ease #ovh,body.juice-ease #ovb{transform:translateY(8px)}
+body.juice-ease #ovh,body.juice-ease #ovb{transition:transform 0s linear var(--juice-ms)}
+body.juice-ease #card.on,body.juice-ease #ov.on #ovh,body.juice-ease #ov.on #ovb{transform:none}
+body.juice-ease #ov.on #ovh,body.juice-ease #ov.on #ovb{transition:transform var(--juice-ms) ease-out}
+@keyframes juice-in-a{from{opacity:0}}
+@keyframes juice-in-b{from{opacity:0}}
+body.juice-ease #stage.juice-a{animation:juice-in-a var(--juice-ms) ease-out}
+body.juice-ease #stage.juice-b{animation:juice-in-b var(--juice-ms) ease-out}
+/* 움직임을 줄여 달라는 기기에서는 길이를 0으로 떨어뜨린다. `!important` 는 `body` 인라인 값(`--juice-ms`)을 이기려는 것이다. */
+@media (prefers-reduced-motion:reduce){body.juice-ease{--juice-ms:0ms!important}}
 </style>
 </head>
 <body>
@@ -397,6 +423,35 @@ function zoneOf(idx){
 /* 지금 구역. `P` 가 아직 없으면 0 — 부팅 중에도 안 터진다. */
 let W = 0;
 function zoneSync(){ W = P ? zoneOf(P.idx) : 0; return W; }
+
+/* ═══════════════════════════════════════════════════════════════
+   1-b. 반응 층 (juice) — 효과 하나당 스위치 하나 + 수치 하나, 기본값 꺼짐
+   ═══════════════════════════════════════════════════════════════
+ * 주문서: `art/orders/2026-12-15-core-breaker-반응층-6칸.md` (아디 2순위, 2026-12-15)
+ * 근거: `art/research/06-genre-feel-coreb.md` — holedown 작가의 「Juice it or lose it」 목록과
+ *   우리 소스를 대보니 소리·히트스톱·이징·흔들림이 **전부 0** 이었다.
+ *
+ * 🔴 **왜 기본값이 꺼짐인가**: 아디 판정을 **스위치를 끄고 켠 같은 프레임 두 장**으로 받기로 했다.
+ *   켜 둔 채로 넘기면 「넣으니 나아졌다」가 의견이 되고, 되돌릴 자리도 흩어진다.
+ *   ⇒ 하나당 **스위치 하나 + 수치 하나**. 값 두 개를 붙이고 싶어지면 그건 효과가 두 개라는 뜻이다.
+ *
+ * 🔴 **자동 발사물에는 걸지 않는다. 사건에만 건다**(주문서 3절). 무기 6종이 쉬지 않고 쏘므로
+ *   발사마다 소리·흔들림을 붙이면 전부 울려서 아무것도 안 들린다 — 규칙집 1.1(안 가리키는 강조)의 소리판이다.
+ *   사건 = 칸이 깨진다 · 금/코어/장갑이 깨진다 · 행성 승리 · 파츠를 산다 · 등급이 오른다 · 스킬 발동 · 구역이 바뀐다.
+ *
+ * ⚠️ `hitstop` 은 **밸런스를 움직인다** — `dt` 를 줄이면 그 동안 무기가 덜 쏜다.
+ *   그래서 `pace.cjs` 가 보는 자리(`frame()`)에 넣었고, 켠 채로 재서 그 영향을 숫자로 남긴다.
+ *   측정기에서 안 보이는 자리에 넣으면 이 게임에서 두 번 터진 「측정기에서만 통과한다」가 또 난다. */
+const JUICE = {
+  sound:   { on:false, vol:0.22 },    // WebAudio 오실레이터. **파일 0개** — 배포 용량이 안 늘어난다
+  hitstop: { on:false, scale:0.25 },  // 금·코어·장갑이 깨질 때 속도 배율(1 → scale → 1). 길이는 아래 상수
+  ease:    { on:false, ms:180 },      // 카드·상점·진열 전환. 규칙·수치는 한 줄도 안 건드린다
+  popup:   { on:false, frag:true },   // 획득 수치 — CR 은 이미 뜬다(`pops`). 이 스위치는 **조각**을 켠다
+  shake:   { on:false, px:3 }         // 코어 깨짐·승리만. 제일 마지막 — 과하면 화물열차가 된다
+};
+/* 히트스톱 타임라인 (주문서 2절: 페이드 ~160ms · 유지 ~320ms). 수치 하나 규칙을 지키려고
+ * **배율만 손잡이로 내놓고** 길이는 여기 상수로 둔다 — 셋을 다 손잡이로 만들면 A/B 가 안 된다. */
+const JUICE_FADE = 0.16, JUICE_HOLD = 0.32;
 
 /* ═══════════════════════════════════════════════════════════════
    5. 행성 만들기 — 정의 → 실제 격자
@@ -1036,9 +1091,12 @@ function noseOf(){
  *   `14-ui.js:294`(`go()`)가 행성이 바뀐 다음 줄에서 맞춘다. 여기서 새 게이트를 만들지 않는다.
  *   `typeof` 로 감싼 건 조각 순서가 바뀌어도 **흰 화면이 안 되게** 하려는 것이다 — 지금은 01 이 앞이라
  *   값이 항상 있지만, `drawShipSprite` 는 저장본이 있으면 init 중에 불리는 경로다(`02-tiles.js` 의 TDZ 사고). */
-function zoneNow(){ return (typeof W === 'number' && W > 0 && W < ZONE_ART.length) ? W : 0; }
+/* 🔴 `zoneNow()` 를 여기서 **다시 선언하지 않는다** — `12-goal-loop.js:6` 에 이미 있다.
+ * 처음엔 모르고 한 벌 더 적었는데, 조각을 이어 붙이는 빌드라 **둘 다 같은 범위에 올라오고 뒤에 실린 쪽(12)이 이긴다.**
+ * 터지지도 않고 검사도 안 울려서 **값이 같은 동안에는 아무도 모른다** — `test/globals.cjs` 가 이제 이걸 잡는다.
+ * 범위 검사(`W < ZONE_ART.length`)는 여기서 하지 않고 **읽는 자리에서** 한다(아래 `zoneArt()` 의 `if(!set)`). */
 function zoneArt(){
-  const z = zoneNow();
+  const z = zoneNow();          // ↑ `12-goal-loop.js:6`. 함수 선언은 조각 순서와 무관하게 올라온다
   if(!z) return null;
   const set = ZONE_ART[z];
   if(!set) return null;
@@ -1676,12 +1734,24 @@ function hit(i, dmg, depth){
   let n = 1;
   burst(gx(i), gy(i), t);
   if(t===GOLD || t===CORE) pops.push({x:gx(i),y:gy(i),v:'+'+fmt(got),c:palOf(t).burst,l:1});
+  /* 🔔 반응 층 — **깨진 종류를 그대로 넘긴다.** 어떤 효과가 붙는지는 `11b-juice.js` 의 표가 정한다.
+   * ⚠️ 여기서 소리·흔들림을 직접 고르지 않는다 — 고르면 사건 표가 두 군데로 갈라진다. */
+  juice(t===CORE ? 'core' : t===GOLD ? 'gold' : t===ARMOR ? 'armor' : 'brk');
 
   // 부품 조각. **토스트를 안 띄운다** — 획득은 사건이 아니라 누적이고(TG-08 판정),
   // 금 블록은 흔해서 알림으로 깔면 격자가 알림에 덮인다. 상단바 카운터가 상시로 들고 있다.
   if(t===GOLD || t===CORE){
     const fr = t===CORE ? BAL.fragCore : (Math.random() < BAL.fragGold ? 1 : 0);
     if(fr) S.frag += fr;
+    /* 🔴 **조각 팝업은 기본으로 꺼져 있다 — 옛 TG-08 판정과 충돌하기 때문이다.**
+     * 위 주석의 판정은 「획득은 사건이 아니라 누적」이라 **토스트를 안 띄운다**였고, 새 주문서(반응층 4번)는
+     * 「획득 수치 팝업 — CR·조각」을 넣으라고 한다. 토스트(상단 알림)와 블록 위 뜨는 숫자는 다른 물건이지만
+     * **「누적은 알리지 않는다」는 이유는 둘 다에 걸린다.** ⇒ 멋대로 고르지 않고 스위치 뒤에 두고 아디 판정에 올렸다.
+     * ⚠️ CR 은 이미 뜬다(바로 위 `pops.push`) — 주문서의 「지금 조용히 올라간다」는 **조각에만 맞는 말**이다. */
+    if(fr && JUICE.popup.on && JUICE.popup.frag){
+      pops.push({x:gx(i), y:gy(i)-cell*0.6, v:'◆'+fr, c:palOf(t).burst, l:0.9});
+      juiceStat.pops++;
+    }
   }
 
   if(t===CORE) checkGoal('core');
@@ -1923,6 +1993,183 @@ function fire(id, dmg){
 }
 
 /* ═══════════════════════════════════════════════════════════════
+   11-b. 반응 층 (juice) — 소리 · 히트스톱 · 흔들림 · 조각 팝업
+   ═══════════════════════════════════════════════════════════════
+ * 주문서: `art/orders/2026-12-15-core-breaker-반응층-6칸.md` (아디 2순위)
+ * 스위치·수치는 전부 `01-balance.js` 의 `JUICE` 하나에 모여 있다. 여기서 숫자를 또 정하지 않는다.
+ *
+ * 🔴 **설계의 전부: 사건에만 건다.** 무기 6종이 쉬지 않고 쏘기 때문에 발사·탄착에 걸면
+ *   전부 울려서 아무것도 안 들린다. 그래서 이 파일은 **발사 경로를 한 줄도 모른다** —
+ *   `hit()` 이 「칸이 깨졌다」를 알려줄 뿐이고 나머지는 **상태를 지켜보다** 바뀐 순간에 운다.
+ *
+ * 🔑 **왜 호출부를 안 늘렸나(`juiceTick`)**: 승리·구매·등급·스킬·구역은 전부 **상태 한 칸**으로
+ *   표가 난다(`cleared` · `S.parts` · `S.grade` · `dmgMul` · `W`). 그걸 프레임마다 보면
+ *   `14-ui.js`·`16-shop.js`·`12-goal-loop.js` 에 호출을 흩뿌릴 필요가 없다 —
+ *   **호출부가 흩어지면 「어디서 울리는지」가 여섯 군데로 갈라지고, 하나를 빠뜨려도 조용하다.**
+ *   깨진 칸만은 상태로 못 본다(같은 프레임에 여러 칸이 깨진다) ⇒ 거기만 `hit()` 안에서 부른다.
+ *
+ * ⚠️ **이 파일은 판정·수치를 한 줄도 안 바꾼다.** `hitstop` 만 예외로 `dt` 를 줄이는데,
+ *   그건 밸런스를 움직이므로 `pace.cjs` 가 보는 자리(`frame()`)에 넣고 켠 채로 재기로 했다.
+ * ⚠️ 헤드리스(검사)에는 `AudioContext` 가 없다 — 소리는 전부 `typeof` 로 막혀 있고 **조용히 통과**한다.
+ *   「소리가 났다」를 검사로 단언할 수는 없다. 검사가 보는 건 **몇 번 울리라고 시켰나**(`juiceStat`)다. */
+
+/* 사건 하나당 한 줄. `f`→`f2` 로 미끄러지고 `d` 초 만에 꺼진다. `g` 는 상대 크기(최종 음량은 `JUICE.sound.vol`).
+ * 🔑 **음높이가 곧 의미다**: 깨짐은 낮고 짧게, 금·조각은 높고 밝게, 코어는 아래로 떨어지고(무너짐),
+ *   등급·구매는 올라간다(얻음). 색으로 못 가르는 걸 소리로 가르는 자리라 **방향을 음높이에 싣는다.** */
+const JSND = {
+  brk:   { f:150,  f2:90,   t:'square',   d:0.045, g:0.35 },  // 보통 칸 — 제일 자주 난다. 아래 throttle 이 묶는다
+  gold:  { f:880,  f2:1320, t:'triangle', d:0.09,  g:0.60 },
+  armor: { f:240,  f2:180,  t:'square',   d:0.07,  g:0.55 },
+  core:  { f:130,  f2:55,   t:'sine',     d:0.28,  g:1.00 },  // 떨어지는 음 = 무너짐
+  win:   { f:523,  f2:1046, t:'triangle', d:0.45,  g:0.80 },
+  buy:   { f:660,  f2:990,  t:'sine',     d:0.14,  g:0.70 },
+  grade: { f:440,  f2:880,  t:'triangle', d:0.30,  g:0.85 },
+  skill: { f:1200, f2:1600, t:'sine',     d:0.13,  g:0.60 },
+  zone:  { f:70,   f2:110,  t:'sine',     d:0.70,  g:0.90 }   // 낮게 부풀어 오른다 = 세계가 바뀐다
+};
+/* 🔴 보통 칸 깨짐만 **초당 횟수를 묶는다.** 후반에는 1초에 수십 칸이 깨지고, 그걸 다 울리면
+ *   주문서 3절이 경고한 「전부 울려서 아무것도 안 들린다」가 그대로 난다.
+ *   금·코어·장갑·승리는 안 묶는다 — 그건 드물고, 묶으면 **제일 중요한 사건이 먼저 잘린다.**
+ *   ⚠️ 이 값은 손잡이가 아니다. 손잡이를 늘리면 A/B 가 안 된다(주문서 4절). */
+const JSND_RATE = 9;            // 보통 칸: 초당 최대 9번
+/* ⏱ 시계는 **게임 시간**이다(`juiceTick(dt)` 가 쌓는다). `performance.now()` 를 안 쓰는 이유:
+ * 헤드리스 검사는 16.7ms 씩 **가상 시간**으로 도는데 벽시계로 묶으면 60분치가 몇 초에 흘러
+ * **처음 한 번만 통과하고 전부 잘린다** — 그럼 검사가 보는 숫자가 사람이 듣는 것과 갈라진다. */
+let jAC = null, jLast = -99, jNow = 0;
+/* 재는 창구 — 검사가 「몇 번 울리라고 시켰나」를 센다. 소리 자체는 헤드리스에서 확인할 수 없다. */
+const juiceStat = { calls:0, played:0, throttled:0, stops:0, shakes:0, pops:0, byEvent:{} };
+
+function jCtx(){
+  if(typeof AudioContext === 'undefined' && typeof webkitAudioContext === 'undefined') return null;
+  if(!jAC){
+    try { jAC = new (typeof AudioContext !== 'undefined' ? AudioContext : webkitAudioContext)(); }
+    catch(e){ return null; }
+  }
+  /* 브라우저는 사용자 동작 전에는 소리를 막는다. 막혀 있으면 깨우고, 그래도 안 되면 조용히 넘긴다 —
+   * 여기서 예외가 올라가면 루프가 통째로 죽는다(`frame()` 의 catch 가 토스트를 띄운다). */
+  if(jAC.state === 'suspended' && jAC.resume) { try { jAC.resume(); } catch(e){} }
+  return jAC;
+}
+function jSnd(ev){
+  const s = JSND[ev];
+  if(!s) return false;
+  const ac = jCtx();
+  if(!ac) return false;
+  try {
+    const t0 = ac.currentTime;
+    const o = ac.createOscillator(), g = ac.createGain();
+    o.type = s.t;
+    o.frequency.setValueAtTime(s.f, t0);
+    o.frequency.exponentialRampToValueAtTime(Math.max(1, s.f2), t0 + s.d);
+    const peak = Math.max(0.0001, JUICE.sound.vol * s.g);
+    g.gain.setValueAtTime(0.0001, t0);
+    g.gain.exponentialRampToValueAtTime(peak, t0 + Math.min(0.012, s.d * 0.2));
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + s.d);
+    o.connect(g); g.connect(ac.destination);
+    o.start(t0); o.stop(t0 + s.d + 0.02);
+    return true;
+  } catch(e){ return false; }   // 소리 때문에 게임이 멈추지 않는다
+}
+
+/* ── 히트스톱 ────────────────────────────────────────────────────────────
+ * 멈추지 않는다. **배율을 내렸다 되올린다** (주문서 2절: 페이드 ~160ms · 유지 ~320ms).
+ * `jStopT` 는 **남은 시간**이고, 전체 길이에서 어디쯤인지로 배율을 낸다. */
+let jStopT = 0;
+const JSTOP_TOTAL = JUICE_FADE * 2 + JUICE_HOLD;
+function juiceScale(){
+  if(!JUICE.hitstop.on || jStopT <= 0) return 1;
+  const done = JSTOP_TOTAL - jStopT;                 // 시작부터 흐른 시간
+  const k = JUICE.hitstop.scale;
+  if(done < JUICE_FADE) return 1 - (1 - k) * (done / JUICE_FADE);        // 1 → k
+  if(jStopT < JUICE_FADE) return 1 - (1 - k) * (jStopT / JUICE_FADE);    // k → 1
+  return k;                                                              // 유지
+}
+
+/* ── 화면 흔들림 ─────────────────────────────────────────────────────────
+ * 코어 깨짐·승리만. `draw()` 가 `juiceShake()` 를 읽어 캔버스를 통째로 민다.
+ * ⚠️ **격자를 흐리지 않는다** — 정수 화소로만 민다(규칙집 2.1: 칸 경계를 흐리지 않는다). */
+let jShakeT = 0, jShakeMag = 0;
+const JSHAKE_DUR = 0.22;
+function juiceShake(){
+  if(!JUICE.shake.on || jShakeT <= 0) return null;
+  const a = (jShakeT / JSHAKE_DUR) * jShakeMag;      // 남은 시간에 비례해 잦아든다
+  return { x: Math.round((Math.random()*2-1) * a), y: Math.round((Math.random()*2-1) * a) };
+}
+
+/* ── 사건 창구 ───────────────────────────────────────────────────────────
+ * 바깥에서 부르는 건 이것 하나다. 효과를 어디에 거는지는 **전부 여기 표에 모여 있다.** */
+function juice(ev){
+  juiceStat.calls++;
+  juiceStat.byEvent[ev] = (juiceStat.byEvent[ev] || 0) + 1;
+  /* 소리 — 보통 칸만 초당 횟수를 묶는다 */
+  if(JUICE.sound.on){
+    let pass = true;
+    if(ev === 'brk'){
+      if(jNow - jLast < 1 / JSND_RATE) pass = false; else jLast = jNow;
+    }
+    if(pass){ if(jSnd(ev)) juiceStat.played++; }
+    else juiceStat.throttled++;
+  }
+  /* 히트스톱 — **코어가 깨질 때만**이다. 주문서 2절은 「코어·장갑」이었는데 **장갑을 뺐다.**
+   * 🔴 **이 게임에서 장갑은 드문 사건이 아니다** — 행성 18 에 장갑이 **315칸** 있고, 한 번에 0.36초씩이면 그 행성에서만
+   *   **113초**가 사라진다. 코어만 걸면 제일 많은 행성 5·12·19·20·21 이 13칸이라 **4.7초**다(문턱 10초).
+   *   금도 같은 이유로 안 건다. ⇒ 숫자는 test/juice.cjs 가 매번 다시 센다 — 「드물 거라는 느낌」으로 판단하지 않는다.
+   *   ⚠️ 주문서를 좁힌 것이므로 아디 판정 대상이다. 노트에 올렸다. */
+  if(JUICE.hitstop.on && ev === 'core'){
+    jStopT = JSTOP_TOTAL; juiceStat.stops++;
+  }
+  /* 흔들림 — **코어 깨짐·승리만**(주문서 2절, 「제일 마지막. 과하면 화물열차가 된다」) */
+  if(JUICE.shake.on && (ev === 'core' || ev === 'win')){
+    jShakeT = JSHAKE_DUR;
+    jShakeMag = JUICE.shake.px * (ev === 'win' ? 1.6 : 1);
+    juiceStat.shakes++;
+  }
+}
+
+/* ── 상태 감시 ───────────────────────────────────────────────────────────
+ * 승리·구매·등급·스킬·구역은 호출부를 안 만들고 **바뀐 순간**을 여기서 잡는다(파일 머리 주석 참조).
+ * ⚠️ 첫 프레임에는 울리지 않는다 — 기준값을 그때 잡는다. 안 그러면 **부팅할 때 전부 한 번씩 운다.** */
+let jSeen = null;
+function jSnapshot(){
+  return {
+    idx:     P ? P.idx : -1,
+    cleared: (typeof cleared !== 'undefined') ? !!cleared : false,
+    grade:   (S && S.grade) || 1,
+    parts:   JSON.stringify((S && S.parts) || {}),
+    zone:    (typeof W === 'number') ? W : 0,
+    skill:   (typeof dmgMul === 'number' ? dmgMul : 1) > 1,
+    sealed:  (typeof sealedPlanet !== 'undefined') ? sealedPlanet : -1
+  };
+}
+function juiceTick(dt){
+  jNow += dt;
+  if(jStopT > 0)  jStopT  = Math.max(0, jStopT  - dt);
+  if(jShakeT > 0) jShakeT = Math.max(0, jShakeT - dt);
+  const now = jSnapshot();
+  /* 행성이 바뀜으면 기준값만 다시 잡고 끝낸다 — `cleared` 가 내려가는 걸 「승리」로,
+   * 등급·파츠가 저장본에서 다시 읽힌 걸 「샀다」로 읽지 않게. 호출부를 `go()` 에 만들지 않으려고
+   * 여기서 직접 본다(`14-ui.js` 는 지금 다른 사람이 고치고 있다 — 그것도 호출부를 늘리지 않는 이유다). */
+  if(jSeen && now.idx !== jSeen.idx){ jSeen = now; jStopT = 0; jShakeT = 0; return; }
+  if(jSeen){
+    if(now.cleared && !jSeen.cleared)        juice('win');
+    if(now.grade > jSeen.grade)              juice('grade');
+    if(now.parts !== jSeen.parts)            juice('buy');
+    if(now.zone !== jSeen.zone && now.zone)  juice('zone');
+    if(now.skill && !jSeen.skill)            juice('skill');
+    if(now.sealed !== jSeen.sealed && now.sealed === (P ? P.idx : -2)) juice('skill');
+  }
+  jSeen = now;
+}
+/* 행성이 바뀌면 기준값을 다시 잡는다 — `cleared` 가 내려가는 것을 「승리」로 읽지 않게. */
+function juiceResetPlanet(){ jSeen = null; jStopT = 0; jShakeT = 0; }
+/* 검사가 깨끗한 바닥에서 세기 시작할 수 있게. 게임 코드는 이걸 안 부른다. */
+function juiceStatReset(){
+  juiceStat.calls = 0; juiceStat.played = 0; juiceStat.throttled = 0;
+  juiceStat.stops = 0; juiceStat.shakes = 0; juiceStat.pops = 0;
+  juiceStat.byEvent = {};
+}
+
+/* ═══════════════════════════════════════════════════════════════
    구역 스킬 (사양 docs/skills-zones.md) — 전역 W(구역 0~3)는 01-balance.js 가 선언한다.
    여기서는 읽기만 한다 — 다시 선언하면 중복 선언으로 터진다.
    ═══════════════════════════════════════════════════════════════ */
@@ -2097,7 +2344,14 @@ function frame(ts){
   if(!last) last=ts;
   let dt=(ts-last)/1000; last=ts;
   if(dt>0.25) dt=0.25;            // 탭 전환 후 한꺼번에 몰아치는 것 방지
-  try{ step(dt); cardTick(dt); draw(); }
+  /* 🔔 반응 층 — 히트스톱은 **여기서** `dt` 를 줄인다(`11b-juice.js`).
+   * 🔴 **이건 연출이 아니라 시간이라 밸런스를 움직인다** — 느려진 동안 무기가 덜 썼다.
+   *   그래서 일부러 `frame()` 에 넣었다 — `test/pace.cjs` 가 보는 가 자리가 여기다.
+   *   `step()` 안에 숨기면 측정기가 못 보고, 그럼 이 게임에서 두 번 터진 「측정기에서만 통과한다」가 또 난다.
+   * ⚠️ `cardTick`·`draw` 는 **안 느려진다** — 카드 타이머는 사람이 읽는 4초고, 그걸 늑추면 사양이 바뀜다. */
+  juiceTick(dt);
+  const jdt = dt * juiceScale();
+  try{ step(jdt); cardTick(dt); draw(); }
   catch(e){
     // 루프가 한 번 죽으면 게임이 통째로 멈춘다. 조용히 죽는 게 제일 나쁘다.
     running=false;
@@ -2618,13 +2872,24 @@ function drawZoneBoard(g, zb, z, s, x, y, a){
     g.fillStyle = col;
     g.fillRect(Math.round(ox + cx*p), Math.round(oy + cy*p), Math.ceil(p), Math.ceil(p));
   };
-  for(const q of zb.cells) put(q[0], q[1], pal[q[2]] || pal.k || pal.s || '#888888');
+  /* 물림쇠 `W` 는 **주체 팔레트에 없는 색**이다 — 장착 무기 색을 받는다(20×20 과 같은 규칙).
+   * 🔑 지금 세 구역 보드 지도에는 `W` 가 **한 칸도 없다**(아디가 보드에선 생략했다).
+   *   그렇다고 빼 두면, 아디가 7절에 **「보드에도 무기색을 둘지 판정 필요」**로 남겨 둔 걸 나중에 켜는 순간
+   *   **제일 어두운 톤으로 조용히 칠해진다** — 틀렸다고 터지지도 않고 검사도 안 울린다. 그래서 미리 받아둔다. */
+  const wc = zoneWeaponColor(z);
+  const col = key => key === 'W' ? wc : (pal[key] || pal.k || pal.s || '#888888');
+  for(const q of zb.cells) put(q[0], q[1], col(q[2]));
   const d = zb.P[zoneBoardDir(a)];
-  if(d) put(d[0], d[1], pal[zb.pKey] || '#ffffff');
+  if(d) put(d[0], d[1], col(zb.pKey));
 }
 
 function draw(){
   ctx.clearRect(0,0,VW,VH);
+  /* 🔔 반응 층 — 화면 흔들림. **칸 경계를 흐리지 않도록 정수 화소로만** 밀고(규칙집 2.1),
+   * 기초판을 다시 칠하는 `paintCell` 보다 **밖에서** 미는다 — 안쪽에서 밀면 뒷판과 좀·탄이 따로 논다.
+   * 꺼져 있으면 `save/restore` 조차 안 한다 — 한 화소도 안 바뀜고 호출도 안 늘어나야 한다(`render.cjs` 가 센다). */
+  const jsh = (typeof juiceShake === 'function') ? juiceShake() : null;
+  if(jsh){ ctx.save(); ctx.translate(jsh.x, jsh.y); }
 
   // 바뀐 칸만 뒷판에 다시 칠한다
   if(dirty.length){
@@ -2690,6 +2955,7 @@ function draw(){
     ctx.fillText(p.v,p.x,p.y);
   }
   ctx.globalAlpha=1; ctx.textAlign='left';
+  if(jsh) ctx.restore();
 }
 
 /* ═══════════════════════════════════════════════════════════════
@@ -2828,7 +3094,28 @@ $('slots').addEventListener('click', e=>{
 /* ═══════════════════════════════════════════════════════════════
    14. 겹쳐 뜨는 창
    ═══════════════════════════════════════════════════════════════ */
+/* 전환 이징 — `JUICE.ease` 를 `<body>` 의 클래스 하나(`juice-ease`)와 CSS 변수 하나(`--juice-ms`)로 옮긴다.
+ * **보간은 전부 CSS 가 한다**(shell.head.html 끝) — 여기는 스위치를 전달할 뿐이고 프레임마다 도는 코드는 없다.
+ * 🔴 꺼진 채로 한 번도 안 켜졌으면 **DOM 을 건드리지 않고 돌아간다**(첫 줄) — 꺼진 판이 지금과 같아야 한다는 게 합격 조건이다.
+ * 전환이 일어나는 세 자리(`go` · `openOv` · `cardShow`)가 **클래스를 바꾸기 직전에** 부른다. 그래서 콘솔에서
+ * `JUICE.ease.on = true` 로 바꾸면 **다음 전환부터** 붙는다(새로고침 불필요).
+ * `void b.offsetWidth` 는 켜는 순간 한 번만 돈다 — 감춘 상태의 스타일을 먼저 확정해 둬야 **켠 뒤 첫 전환**이 점프하지 않는다.
+ * 돌려주는 값: 지금 켜져 있고 붙일 `<body>` 가 있는가(노드 검사 하네스에는 `document.body` 가 없다). */
+let juiceEaseOn=false, juiceEaseMs=-1;
+function juiceEaseSync(){
+  const e=JUICE.ease, on=!!(e && e.on), ms=on ? Math.max(0, +e.ms||0) : -1;
+  if(on===juiceEaseOn && ms===juiceEaseMs) return on;
+  const b=document.body; if(!b || !b.classList || !b.style) return false;
+  juiceEaseOn=on; juiceEaseMs=ms;
+  if(on){ b.style.setProperty('--juice-ms', ms+'ms'); b.classList.add('juice-ease'); void b.offsetWidth; }
+  else{
+    b.classList.remove('juice-ease'); b.style.removeProperty('--juice-ms');
+    const c=$('stage').classList; c.remove('juice-a'); c.remove('juice-b');
+  }
+  return on;
+}
 function openOv(title, html){
+  juiceEaseSync();
   $('ovt').textContent=title; $('ovb').innerHTML=html; $('ov').classList.add('on');
 }
 function closeOv(){ $('ov').classList.remove('on'); pickSlot=-1; shopNew={}; }
@@ -2990,6 +3277,13 @@ function go(i){
   cool={}; shots=[]; parts=[]; pops=[]; dirty=[]; sawBite=0;
   const g=P.def.goal;
   goalTimer = g.sec || (g.t==='timed'?g.sec:0) || 0;
+  /* 행성 전환 이징 — 보드를 감싼 `#stage` 의 불투명도만 0 → 1 로 올린다(캔버스에는 안 건다).
+   * 상태·타이머는 한 줄도 안 기다린다: 판은 이 줄에서 이미 새 것이고, 달라지는 건 **보이는 것**뿐이다.
+   * 클래스를 번갈아 붙이는 이유는 shell.head.html 의 주석 참조(같은 키프레임을 다시 재생시키려는 것). */
+  if(juiceEaseSync()){
+    const c=$('stage').classList, a=c.contains('juice-a');
+    c.remove(a?'juice-a':'juice-b'); c.add(a?'juice-b':'juice-a');
+  }
   resize();
   if(!layer) layout();
   ship.x = ox + P.cols*cell*0.5;
@@ -3077,6 +3371,7 @@ function cardShow(){
   const l = cardAffLine();
   $('cardAff').innerHTML = l ? l.html : '';
   drawCardShip();
+  juiceEaseSync();              // 전환 이징 스위치 전달(14-ui.js). 보이는 전환만 바뀐다 — 아래 `cardT` 는 그대로 4초다
   $('card').classList.add('on');
   cardT = 4;
 }
@@ -3339,6 +3634,10 @@ window.CB={ get P(){return P}, get S(){return S}, get ship(){return ship}, BAL, 
             RIM_COLOR, RIM_PAD, RIM_MIN_CELL, get rimOn(){return rimOn}, get cell(){return cell},
             FRAME_MAT, FRAME_FALLBACK, frameMat, FRAME_METAL_OVER, frameOver,
             get shots(){return shots}, get parts(){return parts}, get sawBite(){return sawBite}, get cool(){return cool},
+            /* 반응 층 — `test/juice.cjs` 가 스위치를 끕 켜며 재고, `juiceStat` 으로 「몇 번 울리라고 시켰나」를 센다.
+             * 소리 자체는 헤드리스에서 확인할 수 없다 — 「들렸다」로 적지 말 것. */
+            JUICE, JUICE_FADE, JUICE_HOLD, JSND, JSND_RATE, juice, juiceTick, juiceScale, juiceShake,
+            juiceStat, juiceStatReset, juiceResetPlanet, juiceEaseSync,
             FXC, FX_LIFE, SHOT_CAP, LASER_CHARGE, LASER_MUZZLE_MIN, FIRE_RATE, laserRow, drawFx, fxStat,
             get ox(){return ox}, get oy(){return oy},
             get cardT(){return cardT} };
