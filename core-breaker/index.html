@@ -1422,21 +1422,31 @@ function nearest(px,py,skipArmor){
   return best;
 }
 
-/* 가장 빽빽한 자리 — 박격포가 노리는 곳. 포격은 덩어리 한가운데에 꽂혀야 맛이다. */
+/* 가장 빽빽한 자리 — 박격포가 노리는 곳. 포격은 덩어리 한가운데에 꽂혀야 맛이다.
+ *
+ * 🔑 **점수 창 = 피해 창 = 3×3.** 전에는 5×5(`j,k=-2..2`)로 점수를 매기고 `fire('mortar')` 는
+ *   그 중심의 3×3만 때렸다. 점수를 준 블록이 **피해 범위 밖(2칸 거리)** 에 있을 수 있었고,
+ *   5×5 테두리에만 블록이 있고 가운데 3×3이 전부 비면 **완전히 빈칸에 쐈다**(토니 보고).
+ *   창을 벌리고 싶으면 `fire()` 의 박격포 분기와 **같이** 벌린다 — 한쪽만 고치면 또 어긋난다.
+ * 🔑 **3×3에 블록이 0개인 칸은 후보가 아니다**(`n>0`). 중심칸 자체가 EMPTY 인 건 상관없다 —
+ *   폭발 범위 안에 블록이 있으면 맞는 게 맞다. 「아무것도 못 맞히는 칸」만 거른다.
+ * 🔑 **`step` 성김을 뺐다**(전수조사). 최대 격자는 62×66 이고(`planetDef`: base≤58, cols +4/-4,
+ *   rows +8/-4), 후보 60×64=3840 칸 × 9 = **한 호출 34,560 읽기**다. 발사 간격 0.75초이므로
+ *   초당 46,080 — `nearest()` 가 예전에 한 호출에 7만 번을 돌던 것에 비하면 무시 가능하다.
+ *   성기게 훑으면 덩어리 한가운데를 그냥 지나친다(옛 버그의 적중률을 더 떨어뜨리던 원인). */
 function densest(){
-  let best=-1, bs=-1;
-  const step=Math.max(1,Math.floor(P.cols/14));
-  for(let y=1;y<P.rows-1;y+=step) for(let x=1;x<P.cols-1;x+=step){
-    let s=0;
-    for(let j=-2;j<=2;j++) for(let k=-2;k<=2;k++){
+  let best=-1, bs=0;                          // bs=0 에서 시작 — 점수 0(빈 3×3)은 애초에 후보가 아니다
+  for(let y=1;y<P.rows-1;y++) for(let x=1;x<P.cols-1;x++){
+    let s=0, n=0;
+    for(let j=-1;j<=1;j++) for(let k=-1;k<=1;k++){
       const xx=x+k, yy=y+j;
       if(xx<0||yy<0||xx>=P.cols||yy>=P.rows) continue;
       const t=P.type[yy*P.cols+xx];
-      if(t!==EMPTY) s += (t===BOOM?4:1);   // 폭발 블록이 있으면 거길 노린다
+      if(t!==EMPTY){ s += (t===BOOM?4:1); n++; }   // 폭발 블록이 있으면 거길 노린다
     }
-    if(s>bs){ bs=s; best=y*P.cols+x; }
+    if(n>0 && s>bs){ bs=s; best=y*P.cols+x; }
   }
-  return bs>0?best:-1;
+  return best;
 }
 
 /* ═══════════════════════════════════════════════════════════════
@@ -1535,6 +1545,16 @@ function fire(id, dmg){
   } else if(id==='mortar'){
     const i = densest(); if(i<0) return;
     const x=i%P.cols, y=(i-x)/P.cols;
+    /* 방어 한 줄. `densest()` 가 **같은 3×3 창**으로 점수를 매기고 빈 창을 거르므로 여긴 안 걸려야 맞다.
+     * 걸리면 두 창이 다시 어긋난 것이다 — 빈칸에 포연을 그리느니 안 쓰고 넘긴다.
+     * `hit()` 은 EMPTY 에서 즉시 0을 돌려주고 난수를 안 쓰므로, 건너뛰어도 밸런스가 안 움직인다. */
+    let any=0;
+    for(let j=-1;j<=1 && !any;j++) for(let k=-1;k<=1;k++){
+      const xx=x+k, yy=y+j;
+      if(xx<0||yy<0||xx>=P.cols||yy>=P.rows) continue;
+      if(P.type[yy*P.cols+xx]!==EMPTY){ any=1; break; }
+    }
+    if(!any) return;
     const live=[];                              // 맞기 **전에** 블록이 있던 칸. 비었으면 불발로 그린다(1.1)
     for(let j=-1;j<=1;j++) for(let k=-1;k<=1;k++){
       const xx=x+k, yy=y+j;
@@ -1812,12 +1832,32 @@ function step(dt){
  * 단계는 프레임 수가 아니라 진행도 `p`(0→1)로 가른다 — 60Hz 와 120Hz 에서 같은 시간에 같은 그림이 나온다.
  * 치수는 전부 `cell` 비율 + 1px 바닥. `fxU` = 선 굵기 단위, `fxG` = 칸의 칠해진 변(`paintCell` 과 같은 식).
  * `fxStat` 는 **마지막 프레임에 실제로 그린 것**을 적는다(검사·계측용): prims = 그리기 호출 수,
- *   muzzle = 레이저 발사원이 칠한 범위(CSS px, 없으면 null), charge = 충전 표시 중인 줄·단계(없으면 null). */
+ *   muzzle = 레이저 발사원이 칠한 범위(CSS px, 없으면 null), charge = 충전 표시 중인 줄·단계(없으면 null),
+ *   saw = 회전톱 중심·톱니 수·바깥 반지름(CSS px, 안 그렸으면 null) — `test/saw-spin.cjs` 가 꼭짓점을 중심 기준으로 재는 데 쓴다. */
 let fxU=1, fxG=1;
 /* `fireSeq`·`sawStamp`·`_prevSawA` 는 프레임마다 리셋하지 않는다 — 발사 누적 횟수(세계 문법 A 「돈다」)와
  * 회전톱 「찍는다」 도장의 0.10초 굳음은 이전 프레임 값을 기억해야 하는 상태다. `zone` 은 이번 프레임에
  * 실제로 쓴 구역(tier 0 이면 0으로 강제)을 적는다 — `art/drafts/world-fx-motion-20261215.md` 4절. */
-const fxStat = { prims:0, muzzle:null, charge:null, zone:0, fireSeq:{}, sawStamp:null };
+const fxStat = { prims:0, muzzle:null, charge:null, saw:null, zone:0, fireSeq:{}, sawStamp:null };
+/* ─── 회전톱 자전 — 「돌고 있음」이 읽히게 (2026-12-15, 토니 `3959` · 주문서 `art/orders/2026-12-15-core-breaker-회전톱-회전가독성.md`) ──
+ * 🔑 **병은 「약하다」가 아니라 에일리어싱이었다.** 예전 `phi = sawA*2.5` 는 22.5 rad/s(3.58 바퀴/초)라 8톱니에서
+ *   톱니 하나가 0.0349초 = **2.1프레임**만에 다음 톱니 자리로 갔고, 톱니 다각형은 N각 회전대칭이라 그 뒤 모양이
+ *   직전과 같았다 ⇒ 화면에 있던 건 회전이 아니라 제자리 떨림이다. **크게·굵게·밝게는 해법이 아니다**(더 크게 떨릴 뿐).
+ * A. `SAW_SPIN` — `phi = sawA*SAW_SPIN`. 크기 0.8 ⇒ 7.2 rad/s, 한 바퀴 0.873초. 톱니 주기 = 2π/(N·9·|SAW_SPIN|):
+ *      N=4 → 0.218초(13.1프레임) · N=6 → 0.145초(8.7) · N=8 → 0.109초(6.5). **바닥은 6프레임(0.1초)** 이고
+ *      N=8 에서 그 바닥은 |SAW_SPIN| ≤ 2π/(8·9·0.1) = **0.8727** 이다 — 0.9 는 0.0970초라 바닥 아래다.
+ *    부호가 음수인 이유: 0.8727 이하에서는 자전이 공전(9 rad/s)보다 **빠를 수 없다.** 같은 방향으로 0.8 이면 팔(배→톱)
+ *      기준으로는 -1.8 rad/s 뿐이라 톱이 **팔에 거의 고정된 채 끌려 도는** 그림이 된다(표식이 3.5초에 한 번 돈다).
+ *      반대로 돌리면 화면 기준 주기는 같고(에일리어싱 바닥은 그대로 지킨다) 팔 기준으로는 16.2 rad/s 라 공전과 갈린다.
+ *      ⚠️ 이건 측정이 아니라 추론이다 — 같은 방향이 낫다고 판정나면 **부호만** 바꾸면 된다(톱니 거울상은 따라온다).
+ * B. `SAW_MARK` — 톱니 **하나**의 골만 깊다(바깥 반지름 대비 비율, tier 0·1·2). N각 대칭이 살아 있는 한 각도를 못 읽는다.
+ *      골 하나가 중심 쪽으로 깊게 파이면 **한 바퀴에 한 번만** 같은 그림이 된다 — 시계 바늘 하나와 같은 일을 한다.
+ *      바깥으로 늘이지 않고 **안으로 판** 이유: 톱이 무는 범위는 중심 ±1.5칸(`fire('saw')` 의 3×3)인데 바깥 반지름이
+ *      이미 1.3칸이다. 톱니를 1.15배(=1.5÷1.3) 넘게 늘이면 **안 무는 자리까지 닿는 그림**이 된다(1.1). 안쪽은 발자국이 안 변한다.
+ *      표식은 **하나뿐**이다 — 둘 이상이면 다시 대칭이 생긴다. 강조가 아니라 기준점이라 색·굵기는 톱니와 같다.
+ * ⚠️ `sawA` 는 여기서 읽기만 한다 — 공전 각도는 `fire('saw')` 의 **피해 위치**라 연출 때문에 건드리면 밸런스가 움직인다. */
+const SAW_SPIN = -0.8;
+const SAW_MARK = [0.00, 0.15, 0.20];
 function fxR(x,y,w,h){ if(w>0&&h>0){ ctx.fillRect(x,y,w,h); fxStat.prims++; } }
 const fxX = i => ox + (i%P.cols)*cell, fxY = i => oy + Math.floor(i/P.cols)*cell;
 function fxDot(i){ const d=Math.max(1,Math.round(cell*0.3)), o=Math.floor((fxG-d)/2); fxR(fxX(i)+o, fxY(i)+o, d, d); }
@@ -1894,7 +1934,7 @@ function fxM(x,y,w,h){
 function drawFx(){
   const u = fxU = Math.max(1, Math.round(cell*0.14));
   const g = fxG = cell-(cell>4?1:0);
-  fxStat.prims=0; fxStat.muzzle=null; fxStat.charge=null;
+  fxStat.prims=0; fxStat.muzzle=null; fxStat.charge=null; fxStat.saw=null;
   fxMW = ox-RIM_PAD-1; if(fxMW<LASER_MUZZLE_MIN) fxMW=0;
   ctx.globalAlpha=1; ctx.lineCap='butt'; ctx.lineJoin='miter';
 
@@ -2165,18 +2205,20 @@ function drawFx(){
   if(S.slots.indexOf('saw')>=0){
     const r=cell*3.4, bx=ship.x+Math.cos(sawA)*r, by=ship.y+Math.sin(sawA)*r;
     const tier = cell>=10?2:cell>=6?1:0, N=[4,6,8][tier], Ro=cell*1.3, Ri=Ro*[0.55,0.70,0.76][tier];
-    const bite = sawBite>0, phi=sawA*2.5, st=Math.PI*2/N;
+    const dir = SAW_SPIN<0?-1:1;
+    const bite = sawBite>0, phi=sawA*SAW_SPIN, st=dir*Math.PI*2/N;        // st 에 부호가 실려 톱니가 통째로 거울상이 된다
     const pulse = gz===2 ? 1+0.08*amp*Math.sin((sawA/9)*(Math.PI*2/0.8)) : 1;   // B 숨쉰다 — 상시 연출이라 연출 수명이 아니라 벽시계 시간(0.8초 주기)으로 맥동한다
-    const RoD=Ro*pulse, RiD=Ri*pulse;
+    const RoD=Ro*pulse, RiD=Ri*pulse, RmD=Ro*SAW_MARK[tier]*pulse;
     ctx.strokeStyle = bite?FXC.sawBite:FXC.sawIdle; ctx.lineWidth = bite?u+1:u;
     ctx.beginPath();
     for(let k=0;k<N;k++){                                   // 급하게 떨어지고 완만하게 올라오는 톱니 — 도는 방향이 읽힌다
-      const a=phi+k*st, b=a+st*0.28;
+      const a=phi+k*st, b=a+st*0.28, rb=k===0?RmD:RiD;      // k=0 의 골 하나만 깊다 = 각도 기준점(위 SAW_MARK)
       const ax=bx+Math.cos(a)*RoD, ay=by+Math.sin(a)*RoD;
       if(k===0) ctx.moveTo(ax,ay); else ctx.lineTo(ax,ay);
-      ctx.lineTo(bx+Math.cos(b)*RiD, by+Math.sin(b)*RiD);
+      ctx.lineTo(bx+Math.cos(b)*rb, by+Math.sin(b)*rb);
     }
     ctx.closePath(); ctx.stroke(); fxStat.prims++;
+    fxStat.saw = { x:bx, y:by, n:N, ro:RoD };
 
     if(gz===1){
       // A 돈다 — 고리 위에 룬 점 6개. 도는 게 보이라고 찍는 점이지, 무엇을 가리키는 표시가 아니다(아래 주석)
@@ -2187,9 +2229,21 @@ function drawFx(){
          * 안 가리키는 강조는 규칙집 1.1, 가리키게 만들어도 자동 발사라 할 행동이 없어 1.4 에 걸린다.
          * 룬의 진짜 일은 **고리가 돌고 있음을 보이게 하는 것**이고(매끄러운 고리는 돌아도 안 돌아 보인다)
          * 그건 위치만으로 된다. 물고 있는 건 고리 자체가 `bite` 색·두께로 이미 말한다. */
-        const ra=phi+k*(Math.PI*2/RN);
+        /* 룬 여섯도 6각 대칭이라 톱니와 **같은 병**을 앓는다 — 60° 돌면 같은 그림이다. 그래서 0번 룬 하나만
+         * 고리에서 내려와 **쐐기 안**(위 다각형 k=0 의 깊은 골이 만든 삼각형의 무게중심)에 앉는다.
+         * 여섯 개 · 색 · 크기 · 역할은 그대로다. 톱니의 표식과 **같은 자리**라 기준점은 여전히 하나다(둘이면 다시 대칭이 생긴다).
+         * ⚠️ 쐐기 바닥 꼭짓점에 놓지 않는다 — 거긴 선이 지나가서 룬이 **선 밑에 묻힌다**(칸 18px: 선 3px, 룬 2px). 그리고도 안 보이는 건 1.1. */
+        let rx, ry;
+        if(k===0){
+          const mb=phi+st*0.28, Rm=Ro*SAW_MARK[tier];
+          rx=bx+(Math.cos(phi)*Ro+Math.cos(mb)*Rm+Math.cos(phi+st)*Ro)/3;
+          ry=by+(Math.sin(phi)*Ro+Math.sin(mb)*Rm+Math.sin(phi+st)*Ro)/3;
+        } else {
+          const ra=phi+dir*k*(Math.PI*2/RN);
+          rx=bx+Math.cos(ra)*Ro; ry=by+Math.sin(ra)*Ro;
+        }
         ctx.fillStyle = FXC.sawIdle;
-        fxR(Math.round(bx+Math.cos(ra)*Ro-rr/2), Math.round(by+Math.sin(ra)*Ro-rr/2), rr, rr);
+        fxR(Math.round(rx-rr/2), Math.round(ry-rr/2), rr, rr);
       }
     } else if(gz===3){
       // C 찍는다 — 공전은 그대로 두고, 문 칸에 도장 사각형이 찍혀 0.10초 굳는다(보간 없음)
